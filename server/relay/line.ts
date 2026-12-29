@@ -19,7 +19,7 @@ const PING_MS = 30_000, HELLO_MS = 15_000, AT_ONCE = 30, MAX_FRAME = 1024 * 1024
 export class Line {
   private readonly o: LineOptions;
   private at: Place | null = null; private running = false; private loop: Promise<void> | null = null; private socket: SocketLike | null = null; private ready = false;
-  private failures = 0; private wakeUp: (() => void) | null = null; private said = { keys: "", until: -1 }; private next = 1; private readonly asked = new Set<Promise<void>>();
+  private failures = 0; private wakeUp: (() => void) | null = null; private said = { keys: "", until: -1 }; private heard = -1; private readonly hearing = new Set<() => void>(); private next = 1; private readonly asked = new Set<Promise<void>>();
   state: LineState = "off";
   constructor(o: LineOptions) { this.o = o; }
 
@@ -34,6 +34,17 @@ export class Line {
     if (word !== this.said.keys) { this.send({ t: "keys", keys }); this.said.keys = word; }
     if (until !== this.said.until) { this.send({ t: "open", until }); this.said.until = until; }
   }
+  /** The relay itself said that it knows until when somebody may connect. False: it didn't in that time. */
+  async opened(ms = 5_000): Promise<boolean> {
+    const end = Date.now() + ms;
+    this.tell();
+    while (this.heard !== this.o.until()) {
+      const left = end - Date.now(); if (left <= 0) return false;
+      let go = (): void => undefined; const timer = setTimeout(() => go(), left);
+      await new Promise<void>(resolve => { go = resolve; this.hearing.add(go); }); clearTimeout(timer); this.hearing.delete(go);
+    }
+    return true;
+  }
   private to(s: LineState): void { if (this.state !== s) { this.state = s; this.o.onState?.(s); } }
   private drop(): void { try { this.socket?.close(1000); } catch { /* closed */ } }
   private send(m: FromComputer): void { if (!this.socket) throw new Error("closed"); this.socket.send(JSON.stringify(m)); }
@@ -41,7 +52,7 @@ export class Line {
   private async go(): Promise<void> {
     while (this.running) {
       const ended = await this.session();
-      this.ready = false; this.socket = null; this.said = { keys: "", until: -1 };
+      this.ready = false; this.socket = null; this.said = { keys: "", until: -1 }; this.heard = -1;
       if (!this.running) break;
       if (ended === "replaced" || ended === "refused" || ended === "old") {
         this.to(ended);
@@ -82,6 +93,7 @@ export class Line {
           (pings as { unref?: () => void }).unref?.();
           return;
         }
+        if (m.t === "open") { this.heard = m.until; for (const go of this.hearing) go(); return; }
         if (m.t === "ring" && Number.isSafeInteger(m.id)) return this.send({ t: "here", id: m.id });
         if (m.t === "ask" && Number.isSafeInteger(m.id)) { const run: Promise<void> = this.answer(m.id, m.asked, socket).finally(() => this.asked.delete(run)); this.asked.add(run); }
       };

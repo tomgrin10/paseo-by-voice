@@ -19,6 +19,8 @@ Headers and cookies are named one by one in `relay/door.ts`; everything else sta
 ## The line
 The computer opens it, never the other way round. Both sides prove their key. A newer line replaces the older one, and Settings says so.
 
+When the person presses Connect, the computer tells the relay until when, and gives out the link only once the relay said that it knows. Otherwise a fast browser would be there first and read that nobody is connecting.
+
 For each request the relay **rings first** and hands it over only once the computer says "here" (`shared/wire.ts`). A computer that sleeps gets nothing that could run hours later, and "NOT delivered" is true. After the handing over, no answer means "NOT known".
 
 ## At Cloudflare

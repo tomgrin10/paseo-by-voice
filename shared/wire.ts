@@ -63,6 +63,8 @@ export type FromComputer =
 export type FromRelay =
   | { t: "hello"; v: number; nonce: string; version: string }
   | { t: "ready"; proof: string }
+  /** It knows until when somebody may connect: only then does the person get the link. */
+  | { t: "open"; until: number }
   /** Somebody asks something. The request itself comes only after "here", so none waits in a buffer for a computer that sleeps. */
   | { t: "ring"; id: number }
   | { t: "ask"; id: number; asked: Asked }

@@ -13,9 +13,9 @@ import { until } from "./support/until.ts";
 
 /** Everything as it will run, but for Cloudflare's own computers, ChatGPT and the agent: the uploaded relay in Cloudflare's engine, and requests from outside. */
 let cf: Awaited<ReturnType<typeof fakeCloudflare>>, folder: string, s: Service, origin: string, chat = fakeChats(["assistant", "other"]);
-const log: string[] = []; let sockets: SocketLike[] = [], place = 1, /** What the relay sends isn't read any more: a computer that sleeps. */ asleep = false;
-const openSocket = (url: string): SocketLike => { const w = new WebSocket(cf.here(url)); sockets.push(w as unknown as SocketLike); return new Proxy(w, { get: (_, k) => k === "addEventListener" ? (type: string, fn: (e: unknown) => void) => w.addEventListener(type, e => { if (!(asleep && type === "message")) fn(e); }) : typeof (w as any)[k] === "function" ? (w as any)[k].bind(w) : (w as any)[k] }) as unknown as SocketLike; };
-const make = () => new Service({ directory: folder, version: "test", chats: chat.chats, cloudflare: cf.base, open: openSocket, holdMs: 1_000, backoff: { min: 10, max: 50 }, log: l => log.push(l) });
+const log: string[] = []; let sockets: SocketLike[] = [], place = 1, /** What the relay sends isn't read any more: a computer that sleeps. */ asleep = false, /** Connect's message takes this long on its way to the relay. */ slow = 0;
+const openSocket = (url: string): SocketLike => { const w = new WebSocket(cf.here(url)); sockets.push(w as unknown as SocketLike); return new Proxy(w, { get: (_, k) => k === "addEventListener" ? (type: string, fn: (e: unknown) => void) => w.addEventListener(type, e => { if (!(asleep && type === "message")) fn(e); }) : k === "send" ? (data: string) => { if (slow && data.startsWith('{"t":"open"')) setTimeout(() => w.send(data), slow).unref(); else w.send(data); } : typeof (w as any)[k] === "function" ? (w as any)[k].bind(w) : (w as any)[k] }) as unknown as SocketLike; };
+const make = () => new Service({ directory: folder, version: "test", chats: chat.chats, cloudflare: cf.base, open: openSocket, holdMs: 1_000, openMs: 1_000, backoff: { min: 10, max: 50 }, log: l => log.push(l) });
 /** From one place on the internet. */
 const from = (ip: string): Go => async (path, o = {}) => { const base = cf.here(`${origin}/`).replace(/\/$/, ""); return fetch(`${base}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
 const newPlace = () => from(`192.0.2.${place++}`);
@@ -92,6 +92,11 @@ test("connecting: the page's Allow gives a key, and only the code from Settings 
 });
 let first: ReturnType<typeof assistant>;
 
+test("the link works at once, however long the relay takes to hear of Connect", async () => {
+  slow = 300; try { const go = newPlace(), link = await s.link("ChatGPT"); assert.equal((await go(new URL(link!).pathname)).status, 302); } finally { slow = 0; await s.act({ do: "cancel" }); }
+  // It never hears: no link that would only say that nobody is connecting, and nothing stays open.
+  slow = 60_000; try { await assert.rejects(s.link("ChatGPT"), /didn't answer/); assert.equal((await s.view()).connect, null); } finally { slow = 0; await s.act({ do: "cancel" }); }
+});
 test("somebody else's page that the person allows gets nothing, and their own connection still works", async () => {
   // V1: the stranger's request is opened in the person's own browser.
   const link = await s.link("ChatGPT"), theirs = browser(newPlace()), stranger = assistant(newPlace(), origin), mine = assistant(newPlace(), origin);

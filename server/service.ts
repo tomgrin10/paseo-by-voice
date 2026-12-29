@@ -12,7 +12,7 @@ import { Web } from "./web.ts";
 /** Everything together. Until somebody set it up there is no connection, no timer and no read of Paseo. */
 export type ServiceOptions = {
   directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> };
-  cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
+  cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; /** How long the relay may take to hear of Connect. */ openMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
 };
 type Settings = { version: 1; chat: string | null; ended: View["ended"] };
 const USED_MS = 5 * 60_000;
@@ -110,8 +110,8 @@ export class Service {
     if (!this.settings.chat) throw new Error("Choose who answers first.");
     if (!this.origin || this.line.state !== "connected") throw new Error("Your address isn't connected right now. Try again in a moment.");
     const { link } = this.signIn.connect(to);
-    // The relay knows of it before the browser gets there.
-    this.line.tell();
+    // The relay has to know of it before the browser gets there.
+    if (!await this.line.opened(this.o.openMs).catch(() => false)) { this.signIn.close(); try { this.line.tell(); } catch { /* the line is gone */ } throw new Error("Your address didn't answer. Try again in a moment."); }
     return `${this.origin}/connect/${link}`;
   }
   // Paseo's events, of any chat.

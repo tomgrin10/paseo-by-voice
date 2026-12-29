@@ -112,7 +112,7 @@ export class Relay {
           return;
         }
         if (m.t === "keys" && Array.isArray(m.keys)) { const all = m.keys.filter(k => typeof k === "string" && k.length === 43).slice(-MOST_KEYS); this.keys(all); await this.o.keep(all); return; }
-        if (m.t === "open" && typeof m.until === "number") { line.until = m.until; wire.keep({ until: m.until }); return; }
+        if (m.t === "open" && typeof m.until === "number") { line.until = m.until; wire.keep({ until: m.until }); wire.send({ t: "open", until: m.until }); return; }
         const w = m.t === "here" || m.t === "answer" ? line.waiting.get(m.id) : undefined;
         if (!w) return;
         if (m.t === "here" && !w.handed) {
