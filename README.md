@@ -1,0 +1,34 @@
+# Paseo by voice
+
+Talk with one of your Paseo agents when your hands are busy: in the ChatGPT or Claude app, also with the phone locked or on the car's screen.
+
+You say "Ask Paseo what needs me today". Your words go to one chat that you picked, and its answer is read to you.
+
+## Set it up
+It needs Paseo 0.23 or newer. Everything happens in Paseo, Settings, Paseo by voice:
+
+1. **Choose who hears you.** One chat, and only that one answers.
+2. **Your own address on the internet.** One press puts a small program at Cloudflare, and a second one makes the account yours. It is free. Your computer stays closed to the internet.
+3. **Add it in ChatGPT or Claude.** Once, on a computer. After that it works in the app on your phone too. On ChatGPT Business only an owner or admin can add it.
+4. **Say six digits.** Settings shows them and you say them to Paseo in the app. Until then the new connection reaches nothing.
+
+Before you drive, open a conversation and ask Paseo something once. The app asks on the screen whether it may send that, and you can allow it for the conversation.
+
+## What happens to what you say
+- It arrives in the chat marked as spoken, and the agent is told that it may be misheard and is never a permission: what others would see or can't be undone waits for your press in Paseo.
+- Answers are kept short enough to be heard. The whole answer is in the chat.
+- Longer work: you hear at once that Paseo has it, and the answer when it is there.
+- When your computer is off, you hear that nothing was delivered. Nothing is kept for later. When the connection breaks on the way, you hear that nobody knows whether it arrived.
+
+## Who can read it
+- **OpenAI or Anthropic** hears you and gets what the chat answers. The chat can look up everything it can reach on your computer, so think about which one you pick.
+- **Cloudflare** passes it on, in your own account. The program there keeps none of it. Whoever controls that account could read along and speak in your name.
+- This plugin writes no words to disk, only times and ids.
+
+## Remove it
+Settings, Your address, Remove. Delete Paseo in ChatGPT and Claude first, and then the program at Cloudflare. Settings leads you through it.
+
+## Where it comes from
+The idea and the sign-in come from [God Mode](https://github.com/devXpro/paseo-god-mode-plugin) by Roman Yarmolenko (MIT). This plugin is written anew around them: one chat instead of every agent, no commands, no password, and a relay in your own account. Both licences are in [LICENSE](LICENSE).
+
+More: [how the conversation works](docs/design.md), [the sign-in](docs/sign-in.md), [the relay](docs/relay.md).

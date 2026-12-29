@@ -55,7 +55,7 @@ function Who(p: Page) {
   return <Card kit={kit} testID="voice-who">
     {choosing ? <Chats kit={kit} now={v.chat?.id ?? null} busy={doing !== null} onClose={() => setChoosing(false)} onPick={id => { act({ do: "chat", id }); setChoosing(false); }} />
       : <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label} numberOfLines={1}>{v.chat ? `Your words go to ${v.chat.title}` : "Choose who hears you"}</Text><Text style={t.meta}>Only this chat hears you and answers. Nothing else in Paseo can be reached by voice.</Text></View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label} numberOfLines={1}>{v.chat ? `Your words go to ${v.chat.title}` : "Choose who hears you"}</Text><Text style={t.meta}>Only this chat hears you and answers.</Text></View>
         <Btn p={p} id="choose" title={v.chat ? "Change" : "Choose"} kind={v.chat ? "secondary" : "primary"} onPress={() => setChoosing(true)} />
       </View>}
     {v.chat && !v.chat.there && !choosing ? <Warning kit={kit} words="This chat was archived or deleted. Choose another one: until then nobody hears you." /> : null}
