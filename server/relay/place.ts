@@ -1,0 +1,125 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { readJson, writeFileAtomic } from "../files-atomic.ts";
+import { makeKey, proof, PROTOCOL, publicKey, random, sign, verify, type FromComputer, type FromRelay, type Jwk } from "../../shared/wire.ts";
+import { CloudflareError, CURRENT, isOlder, place, relayFront, takeDown, type Account, type Placed } from "./cloudflare-api.ts";
+import type { Place, SocketLike } from "./line.ts";
+import { whyNot } from "./reach.ts";
+import { temporaryAccount } from "./temporary.ts";
+
+/**
+ * The person's own address on the internet: put there, kept by them, and proven (docs/relay.md, "At Cloudflare"). After
+ * paseo-slack's server/relay/share.ts, without Slack. Nobody can connect an app before it is `kept`: whoever has the link that
+ * keeps the account could take the relay, and with it every key and word.
+ */
+type File = Placed & {
+  version: 1; door: string; relayKey: string; key: Jwk; /** What was put there. */ code: string; put: number;
+  /** It proved that it is this very relay, since the last time that was in doubt. */ up: boolean;
+  /** Made without signing in: Cloudflare deletes it at `until` unless the person keeps it. `keep`: gone with the hour or their yes. */ temporary?: { until: number; keep: { claim: string; token: string } | null };
+  /** Kept by the person's word: until this hour is over an answer proves nothing. */ unproven?: number;
+};
+export type Trouble = { problem: string; fix: string; accounts: Account[] };
+export type PlaceView = { state: "none" | "making" | "starting" | "keep" | "ready"; /** Until when it has to be kept. */ until: number | null; claim: boolean; trouble: Trouble | null; late: { problem: string; fix: string } | null; /** The hour is over and it doesn't answer. */ gone: boolean; old: boolean };
+const LOOK_MS = 3_000, HELLO_MS = 8_000, LATE_MS = 4 * 60_000, WHY_MS = 30_000, GONE_MS = 60_000;
+
+export class Address {
+  private readonly o: { directory: string; base?: string; open?: (url: string) => SocketLike; now?: () => number; why?: typeof whyNot; goneMs?: number; /** The line is up, which is the same proof. A second one would take its place. */ connected?: () => boolean };
+  private readonly path: string; private readonly now: () => number; private file: File | null | undefined;
+  private making: Promise<void> | null = null; private trouble: Trouble | null = null; private stopping: AbortController | null = null; private asked = 0; private late: PlaceView["late"] = null;
+  private looked = 0; private looking: Promise<void> | null = null; /** Counts how often the waiting began. */ private began = 0; private missing: number | null = null;
+  constructor(o: Address["o"]) { this.o = o; this.now = o.now ?? Date.now; this.path = join(o.directory, "address.json"); }
+
+  private async read(): Promise<File | null> { return this.file === undefined ? this.file = await readJson<File>(this.path) : this.file; }
+  private line: Promise<unknown> = Promise.resolve();
+  private one<T>(fn: () => Promise<T>): Promise<T> { const run = this.line.then(fn, fn); this.line = run.catch(() => undefined); return run; }
+  /** Every change goes by what is in the file at that moment, one after the other. */
+  private change(part: (f: File) => File): Promise<File | null> { return this.one(async () => { const f = await this.read(); if (!f) return null; const next = part(f); if (next !== f) await this.save(next); return next; }); }
+  private async save(f: File): Promise<void> { await writeFileAtomic(this.path, JSON.stringify(f)); this.file = f; }
+
+  /** Where the line goes, once the relay is the person's own and proved itself. */
+  async place(): Promise<Place | null> { const f = await this.read(); return f?.up && !f.temporary ? { url: `wss://${f.host}/paseo/${f.door}`, relayKey: f.relayKey, key: f.key } : null; }
+  /** What the apps are given. */
+  async origin(): Promise<string | null> { const f = await this.read(); return f?.up && !f.temporary ? `https://${f.host}` : null; }
+  async view(): Promise<PlaceView> {
+    let f = await this.read(); const now = this.now();
+    if (f?.temporary?.keep && f.temporary.until <= now) f = await this.change(f => f.temporary?.keep && f.temporary.until <= now ? { ...f, temporary: { ...f.temporary, keep: null } } : f);
+    if (!f) return { state: this.making ? "making" : "none", until: null, claim: false, trouble: this.trouble, late: null, gone: false, old: false };
+    const dead = !!f.temporary && f.temporary.until <= now;
+    // A new address takes a while until it answers. Looked at only while somebody looks here.
+    if ((!f.up || f.unproven && f.unproven <= now) && !dead && !this.looking && Date.now() - this.looked > LOOK_MS) this.look(f);
+    if (!f.up && !dead && now - f.put > LATE_MS && Date.now() - this.asked > WHY_MS) this.ask(f.host);
+    return { state: !f.up ? "starting" : f.temporary ? "keep" : "ready", until: f.temporary?.until ?? null, claim: !!f.temporary?.keep, trouble: this.trouble, late: f.up ? null : this.late, gone: dead || !!f.unproven && this.missing !== null && Date.now() - this.missing > (this.o.goneMs ?? GONE_MS), old: isOlder(f.code) };
+  }
+  /** Nobody waits for it: the next look has it. */
+  private look(f: File): void {
+    this.looked = Date.now(); const at = this.began;
+    this.looking = (this.o.connected?.() ? Promise.resolve(true) : this.isMine(f)).then(async yes => {
+      if (at !== this.began) return;
+      if (yes) { this.missing = null; await this.change(f => { if (at !== this.began) return f; const { unproven, ...rest } = f; return { ...rest, up: true, ...(unproven && unproven > this.now() ? { unproven } : {}) }; }); }
+      else this.missing ??= Date.now();
+    }).catch(() => undefined).finally(() => { this.looking = null; });
+  }
+  private ask(host: string): void { this.asked = Date.now(); void (this.o.why ?? whyNot)(relayFront(host, this.o.base)).then(late => { if (this.file?.host === host) this.late = late; }, () => undefined); }
+
+  /** With a token of the person's own account. Answers at once; `view` shows how it goes on. */
+  make(token: string, account: string | null): Promise<void> { return this.begin(async () => ({ token, account })); }
+  /** Without one: an account Cloudflare makes for this, which the person then keeps. They accepted its terms by the press that began this. */
+  makeQuick(): Promise<void> {
+    const stop = this.stopping = new AbortController();
+    return this.begin(async () => { const t = await temporaryAccount({ base: this.o.base, signal: stop.signal, now: this.now }); return { token: t.token, account: t.account, own: true, temporary: { until: t.until, keep: { claim: t.claim, token: t.token } } }; });
+  }
+  private async begin(where: () => Promise<{ token: string; account: string | null; own?: boolean; temporary?: File["temporary"] }>): Promise<void> {
+    if (this.making) return;
+    if (await this.read()) throw new Error("There is an address already.");
+    if (this.making) return;
+    this.trouble = null; this.late = null; this.missing = null;
+    this.making = (async () => {
+      const key = await makeKey(), relay = await makeKey(), door = random(32), { token, account, own, temporary } = await where();
+      const placed = await place({ token, account, own, base: this.o.base, env: { DOOR: door, KEY: JSON.stringify(relay), OWNER: publicKey(key) } });
+      // One that isn't written down here helps nobody, and somebody could find it.
+      try { await this.one(() => this.save({ version: 1, ...placed, ...(temporary ? { temporary } : {}), door, relayKey: publicKey(relay), key, up: false, code: CURRENT, put: this.now() })); } catch (error) { await takeDown({ token, ...placed, own, base: this.o.base }).catch(() => undefined); throw error; }
+    })().catch((error: unknown) => {
+      this.trouble = error instanceof CloudflareError ? { problem: error.message, fix: error.fix, accounts: error.accounts } : { problem: "The address couldn't be made.", fix: "Try again.", accounts: [] };
+    }).finally(() => { this.making = null; });
+  }
+  async idle(): Promise<void> { await this.making; await this.looking; await this.line; }
+  async stop(): Promise<void> { this.stopping?.abort(); await this.idle(); }
+
+  /** Only for the person's own page, and only by their press: whoever opens it can take the relay. */
+  async claimLink(): Promise<string | null> { const f = await this.read(); return f?.temporary?.keep && f.temporary.until > this.now() ? f.temporary.keep.claim : null; }
+  /** Yes: Cloudflare shows it in their account. No: it is thrown away. */
+  async claimed(yes: boolean): Promise<void> {
+    const f = await this.read();
+    if (!f?.temporary) return;
+    if (yes && f.temporary.until > this.now()) { this.began++; this.looked = 0; this.missing = null; await this.change(({ temporary, ...rest }) => temporary ? { ...rest, up: false, put: this.now(), unproven: temporary.until } : rest); return; }
+    if (f.temporary.keep) await takeDown({ token: f.temporary.keep.token, account: f.account, script: f.script, own: true, base: this.o.base }).catch(() => undefined);
+    await this.remove(null);
+  }
+  /** Null: only forgotten here. The person deletes it at Cloudflare. */
+  async remove(token: string | null): Promise<void> {
+    const f = await this.read();
+    if (f && token) await takeDown({ token, account: f.account, script: f.script, base: this.o.base });
+    this.began++;
+    await this.one(async () => { await rm(this.path, { force: true }); this.file = null; });
+    this.missing = null; this.trouble = null; this.late = null; this.looked = this.asked = 0;
+  }
+  /** Cloudflare's page of this relay, for looking and for deleting it. */
+  async page(): Promise<string | null> { const f = await this.read(); return f && `https://dash.cloudflare.com/${f.account}/workers/services/view/${f.script}`; }
+
+  /** Whether the relay at the address has the key it was made with. */
+  private isMine(f: File): Promise<boolean> {
+    return new Promise(resolve => {
+      let s: SocketLike, words: Parameters<typeof proof>[1] | null = null;
+      const nonce = random(32), end = (yes: boolean) => { clearTimeout(timer); resolve(yes); try { s.close(1000); } catch { /* closed */ } }, timer = setTimeout(() => end(false), HELLO_MS);
+      try { s = (this.o.open ?? (u => new WebSocket(u) as unknown as SocketLike))(`wss://${f.host}/paseo/${f.door}`); } catch { clearTimeout(timer); resolve(false); return; }
+      const read = async (m: FromRelay) => {
+        if (m.t === "hello" && !words && typeof m.nonce === "string" && /^[0-9a-f]{64}$/.test(m.nonce)) {
+          words = { relayKey: f.relayKey, computerKey: publicKey(f.key), relayNonce: m.nonce, computerNonce: nonce };
+          s.send(JSON.stringify({ t: "hello", v: PROTOCOL, nonce, proof: await sign(f.key, proof("computer", words)) } satisfies FromComputer));
+        } else if (m.t === "ready" && words) end(await verify(f.relayKey, proof("relay", words), m.proof)); else end(false);
+      };
+      s.addEventListener("message", ev => { void (async () => read(JSON.parse(String(ev.data)) as FromRelay))().catch(() => end(false)); });
+      s.addEventListener("close", () => end(false)); s.addEventListener("error", () => end(false));
+    });
+  }
+}

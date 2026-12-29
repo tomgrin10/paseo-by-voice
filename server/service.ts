@@ -1,0 +1,120 @@
+import { join } from "node:path";
+import type { Act, Row, View } from "../shared/contract.ts";
+import type { App } from "../shared/wire.ts";
+import { readJson, writeFileAtomic } from "./files-atomic.ts";
+import { Mcp } from "./mcp.ts";
+import { emptyState, SignIn, type SignInState } from "./oauth.ts";
+import { Line, type SocketLike } from "./relay/line.ts";
+import { Address } from "./relay/place.ts";
+import { Talk, type Chats, type Outcome } from "./talk.ts";
+import { Web } from "./web.ts";
+
+/** Everything together. Until somebody set it up there is no connection, no timer and no read of Paseo. */
+export type ServiceOptions = {
+  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> };
+  cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
+};
+type Settings = { version: 1; chat: string | null; ended: View["ended"] };
+const USED_MS = 5 * 60_000;
+
+export class Service {
+  private readonly o: ServiceOptions; private readonly now: () => number;
+  readonly address: Address; readonly line: Line; readonly talk: Talk; private signIn_: SignIn | null = null; private web: Web | null = null;
+  private settings: Settings = { version: 1, chat: null, ended: null }; private origin: string | null = null; private title: string | null = null;
+  private writing: Promise<void> = Promise.resolve(); private started: Promise<void> | null = null; private stopped = false; private busy = false; private flushed = 0;
+  constructor(o: ServiceOptions) {
+    this.o = o; this.now = o.now ?? Date.now;
+    this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, connected: () => this.line.state === "connected" });
+    this.talk = new Talk({ file: join(o.directory, "waiting.json"), chats: o.chats, chosen: () => this.settings.chat, now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
+    this.line = new Line({ // What it changed is on disk before the app hears of it.
+      ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => this.talk.sent(id, ok), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), open: o.open, backoff: o.backoff, log: o.log });
+  }
+  private get signIn(): SignIn { return this.signIn_!; }
+  private write(name: string, data: unknown): Promise<void> {
+    const text = JSON.stringify(data);
+    return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).catch(e => { this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
+  }
+  private row(chat: string | null, key: string, data: Row): void { if (chat) void this.o.chats.row?.(chat, key, data).catch(e => this.o.log?.(`a row couldn't be written: ${(e as Error).name}`)); }
+
+  start(): Promise<void> {
+    return this.started ??= (async () => {
+      const kept = await readJson<Settings>(join(this.o.directory, "settings.json"));
+      if (kept) this.settings = { ...this.settings, ...kept };
+      // A damaged file signs everybody out: better than letting in whoever it can't tell.
+      const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
+      this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
+      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
+      this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
+      await this.follow();
+    })();
+  }
+  async stop(): Promise<void> { this.stopped = true; await this.started?.catch(() => undefined); await this.talk.stop(); await this.line.stop(); await this.address.stop(); this.signIn_?.flush(); await this.writing; }
+
+  /** The line follows the address: there once it is the person's own and proven, gone with it. */
+  private async follow(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const at = await this.address.place(), origin = await this.address.origin();
+      if (origin && origin !== this.origin) { this.origin = origin; this.signIn.moveTo(origin); }
+      if (at && this.line.state === "off" && !this.stopped) this.line.start(at);
+      if (!at && this.line.state !== "off") { this.origin = null; await this.line.stop(); }
+    } finally { this.busy = false; }
+  }
+  private gone(id: string, app: App, why: "disconnected" | "code" | "stolen" | "over"): void {
+    void this.talk.drop(id);
+    if (why === "over") return;
+    if (why !== "disconnected") { this.settings.ended = { app, why, at: this.now() }; void this.write("settings.json", this.settings); }
+    this.row(this.settings.chat, `voice-out-${id}`, { what: why === "code" ? "refused" : why, app, at: this.now() });
+  }
+
+  async view(): Promise<View> {
+    await this.start();
+    const address = await this.address.view(); await this.follow();
+    const id = this.settings.chat; let chat: View["chat"] = null;
+    if (id) { const c = await this.o.chats.get(id).catch(() => undefined); if (c) this.title = c.title; chat = { id, title: c?.title ?? this.title ?? "A chat", there: c === undefined || !!c && !c.archived }; }
+    this.line.tell();
+    const s = this.signIn.status();
+    return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), ended: this.settings.ended };
+  }
+  async chatList(): Promise<{ id: string; title: string; project: string | null }[]> { return (await this.o.chats.list()).filter(c => !c.archived).map(({ id, title, project }) => ({ id, title, project })); }
+
+  async act(a: Act): Promise<View> {
+    await this.start();
+    if (a.do === "chat") {
+      if (a.id !== this.settings.chat) {
+        const c = a.id ? await this.o.chats.get(a.id) : null;
+        if (a.id && (!c || c.archived)) throw new Error("That chat isn't there any more.");
+        // First nobody hears the old one any more, then the new one is written down.
+        this.settings.chat = a.id; this.title = c?.title ?? null; await this.talk.drop(null); await this.write("settings.json", this.settings);
+      }
+    } else if (a.do === "make") await this.address.makeQuick();
+    else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account);
+    else if (a.do === "kept") { await this.address.claimed(a.yes); await this.follow(); }
+    else if (a.do === "cancel") this.signIn.close();
+    else if (a.do === "disconnect") this.signIn.disconnect(a.id);
+    else if (a.do === "here") this.line.wake();
+    else if (a.do === "read") { this.settings.ended = null; await this.write("settings.json", this.settings); }
+    else if (a.do === "remove") {
+      // The relay forgets our keys while it still can.
+      this.signIn.disconnect("all"); this.signIn.moveTo(null); this.line.tell();
+      await this.talk.drop(null); await this.address.remove(null); this.origin = null; await this.follow();
+    }
+    this.line.tell();
+    return this.view();
+  }
+  async link(to: App | "keep" | "cloudflare"): Promise<string | null> {
+    await this.start();
+    if (to === "keep") return this.address.claimLink();
+    if (to === "cloudflare") return this.address.page();
+    if (!this.settings.chat) throw new Error("Choose who answers first.");
+    if (!this.origin || this.line.state !== "connected") throw new Error("Your address isn't connected right now. Try again in a moment.");
+    const { link } = this.signIn.connect(to);
+    // The relay knows of it before the browser gets there.
+    this.line.tell();
+    return `${this.origin}/connect/${link}`;
+  }
+  // Paseo's events, of any chat.
+  turnEnded(agent: string, turn: string | null, outcome: Outcome): Promise<void> { return agent === this.settings.chat ? this.talk.turnEnded(agent, turn, outcome) : Promise.resolve(); }
+  needsOk(agent: string): Promise<void> { return agent === this.settings.chat ? this.talk.needsOk(agent) : Promise.resolve(); }
+}

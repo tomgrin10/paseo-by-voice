@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { NOT_DELIVERED, UNKNOWN, UNREACHABLE, CLOSED } from "../relay/core.ts";
+import { Service } from "../server/service.ts";
+import type { SocketLike } from "../server/relay/line.ts";
+import { assistant, browser, pageOf, type Go } from "./support/app.ts";
+import { fakeChats } from "./support/chat.ts";
+import { fakeCloudflare } from "./support/fake-cloudflare.ts";
+import { until } from "./support/until.ts";
+
+/** Everything as it will run, but for Cloudflare's own computers, ChatGPT and the agent: the uploaded relay in Cloudflare's engine, and requests from outside. */
+let cf: Awaited<ReturnType<typeof fakeCloudflare>>, folder: string, s: Service, origin: string, chat = fakeChats(["assistant", "other"]);
+const log: string[] = []; let sockets: SocketLike[] = [], place = 1, /** What the relay sends isn't read any more: a computer that sleeps. */ asleep = false;
+const openSocket = (url: string): SocketLike => { const w = new WebSocket(cf.here(url)); sockets.push(w as unknown as SocketLike); return new Proxy(w, { get: (_, k) => k === "addEventListener" ? (type: string, fn: (e: unknown) => void) => w.addEventListener(type, e => { if (!(asleep && type === "message")) fn(e); }) : typeof (w as any)[k] === "function" ? (w as any)[k].bind(w) : (w as any)[k] }) as unknown as SocketLike; };
+const make = () => new Service({ directory: folder, version: "test", chats: chat.chats, cloudflare: cf.base, open: openSocket, holdMs: 1_000, backoff: { min: 10, max: 50 }, log: l => log.push(l) });
+/** From one place on the internet. */
+const from = (ip: string): Go => async (path, o = {}) => { const base = cf.here(`${origin}/`).replace(/\/$/, ""); return fetch(`${base}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
+const newPlace = () => from(`192.0.2.${place++}`);
+const connected = () => until("the line is up", async () => (await s.view()).line === "connected");
+
+/** The person presses Connect, goes through the pages, and the app has its first key. */
+async function signIn(app: "ChatGPT" | "Claude" = "ChatGPT", go = newPlace()) {
+  const link = await s.link(app), b = browser(go), a = assistant(go, origin, app);
+  const first = await b.get(new URL(link!).pathname); assert.equal(first.status, 302, await first.text()); assert.match(first.headers.get("location")!, app === "ChatGPT" ? /^https:\/\/chatgpt\.com\/plugins$/ : /^https:\/\/claude\.ai\/customize\/connectors\?/);
+  assert.equal(await a.register(), 201);
+  const page = await b.get(a.page()), html = await page.text(); assert.equal(page.status, 200, html); assert.match(html, /may talk with one chat of yours in Paseo: <b>Assistant<\/b>/);
+  const allowed = await b.send({ page: pageOf(html), allow: "1" }); assert.equal(allowed.status, 302, await allowed.text());
+  assert.equal((await a.take(allowed.headers.get("location")!)).status, 200);
+  return { a, b, go };
+}
+async function getIn(app: "ChatGPT" | "Claude" = "ChatGPT") { const x = await signIn(app), { code } = (await s.view()).connect!; assert.match(await x.a.tell(`the digits are ${code!.slice(0, 3)} ${code!.slice(3)}`), /^Connected\./); return x; }
+
+before(async () => {
+  cf = await fakeCloudflare(); folder = await mkdtemp(join(tmpdir(), "voice-end-")); s = make();
+  await s.act({ do: "chat", id: "assistant" });
+});
+after(async () => { await s.stop(); await cf.close(); await rm(folder, { recursive: true, force: true }); });
+
+test("nothing is there before somebody sets it up, and nobody can connect before the address is kept", async () => {
+  const v = await s.view();
+  assert.deepEqual([v.address.state, v.line, v.mcp, sockets.length, cf.calls.length], ["none", "off", null, 0, 0]);
+  await s.act({ do: "make" }); await s.address.idle();
+  await until("it proved itself", async () => (await s.view()).address.state === "keep");
+  const k = await s.view(); assert.deepEqual([k.line, k.mcp, k.address.claim], ["off", null, true]);
+  assert.doesNotMatch(JSON.stringify(k), /claimToken|workers\.dev/);
+  await assert.rejects(s.link("ChatGPT"), /isn't connected/);
+  assert.match((await s.link("keep"))!, /^https:\/\/dash\.cloudflare\.com\/claim-preview/);
+  await s.act({ do: "kept", yes: true }); assert.equal(await s.link("keep"), null);
+  await connected();
+  origin = (await s.view()).mcp!.replace(/\/mcp$/, "");
+  assert.match(origin, /^https:\/\/voice-[a-z2-9]{26}\.[a-z0-9-]+\.workers\.dev$/);
+  assert.doesNotMatch(await readFile(join(folder, "address.json"), "utf8"), /claimToken|cf\.temporary/);
+});
+
+test("a stranger who knows the address wakes nobody, and learns nothing", async () => {
+  const go = newPlace(), a = assistant(go, origin); let asked = 0; const was = (s as any).web.answer; (s as any).web.answer = (...x: unknown[]) => { asked++; return was.apply((s as any).web, x); };
+  for (const p of ["/", "/mcp/", "/paseo", `/paseo/${"0".repeat(64)}`, "/register", "/connect/short", "/authorize/x", "/.well-known/openid-configuration", "//mcp"]) assert.equal((await go(p)).status, 404, p);
+  for (const m of ["GET", "DELETE"]) { const r = await go("/mcp", { method: m }); assert.equal(r.status, 405); assert.equal(r.headers.get("allow"), "POST"); }
+  const m = await (await go("/.well-known/oauth-protected-resource/mcp")).json() as Record<string, unknown>; assert.match(String(m.resource), /\/mcp$/);
+  assert.deepEqual((await (await go("/.well-known/oauth-authorization-server")).json() as Record<string, unknown>).code_challenge_methods_supported, ["S256"]);
+  const no = await go("/mcp", { method: "POST", body: "{}" }); assert.equal(no.status, 401); assert.match(no.headers.get("www-authenticate")!, /resource_metadata=".*\/\.well-known\/oauth-protected-resource\/mcp"/);
+  assert.equal((await a.rpc("tools/list", undefined, "x".repeat(43))).status, 401);
+  assert.equal(await a.register(), 503); a.client = "pv_x";
+  const page = await go(a.page()); assert.equal(page.status, 503); assert.equal(await page.text(), CLOSED);
+  assert.equal((await a.token({ grant_type: "refresh_token", refresh_token: "y".repeat(43) })).status, 503);
+  assert.equal(asked, 0); (s as any).web.answer = was;
+});
+
+test("connecting: the page's Allow gives a key, and only the code from Settings lets it in", async () => {
+  const { a } = await signIn();
+  const v = await s.view(); assert.equal(v.connections.length, 0); assert.match(v.connect!.code!, /^\d{6}$/);
+  assert.match(await a.tell("What needs me today?"), /Ask the person for the six digits/); assert.match(await a.hear(), /six digits/);
+  assert.equal(chat.x.sent.length, 0);
+  assert.match(await a.tell(v.connect!.code === "111111" ? "222222" : "111111"), /aren't the digits/);
+  assert.match(await a.tell(`It's ${v.connect!.code!.slice(0, 3)}, ${v.connect!.code!.slice(3)}.`), /^Connected\./);
+  const now = await s.view(); assert.deepEqual([now.connect, now.connections.length, now.connections[0]!.app], [null, 1, "ChatGPT"]);
+  assert.deepEqual(chat.x.rows.map(r => [r.chat, r.what, r.app]), [["assistant", "connected", "ChatGPT"]]);
+  // What it can do now.
+  const init = (await a.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } })).body.result; assert.equal(init.protocolVersion, "2025-06-18");
+  assert.deepEqual((await a.rpc("tools/list")).body.result.tools.map((t: any) => [t.name, Object.keys(t.inputSchema.properties), t.annotations.readOnlyHint]), [["tell_paseo", ["words"], false], ["hear_from_paseo", [], true]]);
+  const told = a.tell("What needs me today?"); await until("it is there", () => chat.x.sent.length);
+  const t = chat.x.begin("assistant", [chat.x.sent[0]!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "The price page waits for you."), "completed");
+  assert.match(await told, /“The price page waits for you\.”/);
+  await until("the chat shows that it was passed on", () => chat.x.rows.some(r => r.what === "passed"));
+  assert.equal(chat.x.sent[0]!.chat, "assistant");
+  for (const [tool, args] of [["tell_paseo", { words: "x", chat: "other" }], ["hear_from_paseo", { chat: "other" }], ["tell_paseo", { words: ["x"] }], ["read_log", {}]] as const) assert.match(await a.tool(tool, args), /^refused/);
+  assert.equal((await a.rpc("resources/list")).body.error.code, -32601);
+  a.app === "ChatGPT" && a.access; first = a;
+});
+let first: ReturnType<typeof assistant>;
+
+test("somebody else's page that the person allows gets nothing, and their own connection still works", async () => {
+  // V1: the stranger's request is opened in the person's own browser.
+  const link = await s.link("ChatGPT"), theirs = browser(newPlace()), stranger = assistant(newPlace(), origin), mine = assistant(newPlace(), origin);
+  await theirs.get(new URL(link!).pathname);
+  assert.equal(await stranger.register(), 201); assert.equal(await mine.register(), 201);
+  const bad = await theirs.send({ page: pageOf(await (await theirs.get(stranger.page())).text()), allow: "1" }); assert.equal((await stranger.take(bad.headers.get("location")!)).status, 200);
+  const { code, waiting } = (await s.view()).connect!; assert.equal(waiting, 1);
+  for (const guess of ["000000", "111111", "222222", "333333"].filter(g => g !== code)) assert.doesNotMatch(await stranger.tell(guess), /Connected/);
+  // Their own page: the link is spent, so it asks for the number that Settings shows.
+  const html = await (await theirs.get(mine.page())).text(); assert.match(html, /name="number"/);
+  const number = (s as any).signIn_.open_.page as string, ok = await theirs.send({ page: pageOf(html), number }); assert.equal((await mine.take(ok.headers.get("location")!)).status, 200);
+  assert.match(await mine.tell(code!), /Connected/);
+  assert.equal((await stranger.rpc("tools/list")).status, 401, "whoever else waited is out");
+  await s.act({ do: "disconnect", id: (await s.view()).connections.find(c => c.id !== undefined && c.at === Math.max(...(s as any).signIn_.connections().map((x: any) => x.at)))!.id });
+  assert.equal((await mine.rpc("tools/list")).status, 401);
+});
+
+test("five wrong codes end a connection, and Settings and the chat say so", async () => {
+  const { a } = await signIn(), { code } = (await s.view()).connect!; let last = "";
+  for (let n = 0, g = 100_000; n < 5; g++) if (String(g) !== code) { last = await a.tell(String(g)); n++; }
+  assert.match(last, /was ended/); assert.equal((await a.rpc("tools/list")).status, 401);
+  const v = await s.view(); assert.equal(v.ended?.why, "code"); await until("the chat says so", () => chat.x.rows.some(r => r.what === "refused"));
+  assert.equal((await s.act({ do: "read" })).ended, null); await s.act({ do: "cancel" });
+});
+
+test("a page answers only its own browser and its own form", async () => {
+  const link = await s.link("ChatGPT"), go = newPlace(), b = browser(go), a = assistant(newPlace(), origin); await b.get(new URL(link!).pathname); await a.register();
+  assert.equal((await browser(go).get(new URL(link!).pathname)).status, 400, "the link works once");
+  const r = await b.get(a.page()), page = pageOf(await r.text());
+  assert.match(r.headers.get("content-security-policy")!, /form-action 'self' https:\/\/chatgpt\.com https:\/\/chat\.openai\.com https:\/\/claude\.ai https:\/\/claude\.com; frame-ancestors 'none'/); assert.equal(r.headers.get("x-frame-options"), "DENY");
+  for (const h of [{}, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-origin", origin: "https://sister.acme.workers.dev" }] as Record<string, string>[]) assert.equal((await b.send({ page, allow: "1" }, h)).status, 403, JSON.stringify(h));
+  const other = browser(go); await other.get(a.page()); assert.equal((await other.send({ page, allow: "1" })).status, 400);
+  // A sister Worker set a cookie of the same name, or one that only looks the same.
+  const [name, value] = [...b.jar].find(([n]) => n.endsWith("browser"))!;
+  for (const cookie of [`${name}=${"A".repeat(43)}; ${name}=${value}`, `\u2000${name}=${value}`.replace("\u2000", "%E2%80%80")]) assert.notEqual((await go("/authorize", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin", cookie }, body: `page=${page}&allow=1` })).status, 302);
+  for (const more of [{ resource: "https://elsewhere.example/mcp" }, { redirect_uri: "https://chatgpt.com/connector/oauth/other" }, { code_challenge_method: "plain" }, { response_type: "token" }]) assert.equal((await b.get(a.page(more as Record<string, string>))).status, 400);
+  const once = await b.send({ page, allow: "1" }), again = await b.send({ page, allow: "1" }); assert.equal(once.status, 302); assert.equal(again.headers.get("location"), once.headers.get("location"), "a second press goes the same way");
+  assert.equal((await a.take(once.headers.get("location")!, { code_verifier: "z".repeat(43) })).status, 400); assert.equal((await a.take(once.headers.get("location")!, { resource: "https://elsewhere.example/mcp" })).status, 400);
+  assert.equal((await a.take(once.headers.get("location")!)).status, 200); assert.equal((await a.take(once.headers.get("location")!)).status, 400, "a code works once");
+  await s.act({ do: "cancel" }); assert.equal((await a.rpc("tools/list")).status, 401);
+});
+
+test("renewing: a lost answer may be asked for again, a stolen key ends it all", async () => {
+  const { a } = await getIn("Claude"), old = a.refresh;
+  assert.equal((await a.renew(old)).status, 200); const lost = { access: a.access, refresh: a.refresh };
+  assert.equal((await a.renew(old)).status, 200, "the first answer never came"); assert.equal((await a.rpc("tools/list")).status, 200);
+  assert.equal((await a.rpc("tools/list", undefined, lost.access)).status, 401, "the other answer's keys are worth nothing now"); assert.notEqual((await a.renew(lost.refresh)).status, 200);
+  const b = await getIn("Claude"), spent = b.a.refresh; await b.a.renew(); await b.a.rpc("tools/list");
+  assert.equal((await b.a.token({ grant_type: "refresh_token", refresh_token: spent })).status, 400); assert.equal((await b.a.rpc("tools/list")).status, 401);
+  assert.equal((await s.view()).ended?.why, "stolen");
+  assert.equal((await first.rpc("tools/list")).status, 200, "nobody else is touched");
+});
+
+test("a stranger's flood takes no place of the person's", async () => {
+  const go = newPlace(), junk = await Promise.all(Array.from({ length: 300 }, (_, n) => go("/mcp", { method: "POST", headers: { authorization: `Bearer ${String(n).padStart(43, "x")}` }, body: "{}" }).then(async r => { await r.arrayBuffer(); return r.status; })));
+  assert.ok(junk.every(x => x === 401 || x === 429)); 
+  await Promise.all(Array.from({ length: 60 }, () => go("/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=x" }).then(r => r.arrayBuffer())));
+  assert.equal((await first.renew()).status, 200); assert.equal((await first.rpc("tools/list")).status, 200);
+});
+
+test("the computer is off: NOT delivered, nothing comes later, and strangers can't tell", async () => {
+  const before = chat.x.sent.length; await s.stop();
+  const offline = await first.tell("Order the sign"); assert.equal(offline, NOT_DELIVERED); assert.equal(await first.hear(), UNREACHABLE);
+  assert.equal((await assistant(newPlace(), origin).rpc("tools/call", { name: "tell_paseo", arguments: { words: "x" } }, "x".repeat(43))).status, 401);
+  assert.equal(await assistant(newPlace(), origin).register(), 503);
+  s = make(); await s.start(); await connected();
+  assert.equal((await first.rpc("tools/list")).status, 200, "still signed in after a restart"); assert.equal(chat.x.sent.length, before);
+});
+test("the computer sleeps with its line open: NOT delivered, and it stays so when it wakes", async () => {
+  const before = chat.x.sent.length; asleep = true;
+  assert.equal(await first.tell("Order the sign"), NOT_DELIVERED);
+  asleep = false; sockets.at(-1)!.close(); await until("the line is back", async () => (await first.rpc("ping")).status === 200 && (await s.view()).line === "connected");
+  assert.equal(chat.x.sent.length, before);
+});
+test("the line breaks after the words were handed on: nobody claims to know, and the same words don't run twice", async () => {
+  const before = chat.x.sent.length, told = first.tell("Order the blue sign"); await until("the chat has it", () => chat.x.sent.length > before);
+  sockets.at(-1)!.close(); assert.equal(await told, UNKNOWN);
+  await until("the line is back", async () => (await first.rpc("ping")).body?.result);
+  assert.match(await first.tell("Order the blue sign"), /^The same words are being worked on already/); assert.equal(chat.x.sent.length, before + 1);
+});
+
+test("another chat, or none: what waits is dropped", async () => {
+  await s.act({ do: "chat", id: "other" }); assert.match(await first.hear(), /^Nothing/);
+  const before = chat.x.sent.length; await first.tell("Hello"); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "other");
+  await s.act({ do: "chat", id: null }); assert.match(await first.tell("Hello again"), /^NOT delivered\. No chat/); await assert.rejects(s.act({ do: "chat", id: "elsewhere" }), /isn't there/);
+  await s.act({ do: "chat", id: "assistant" });
+});
+test("on disk are no words, no keys and nobody else can read it", async () => {
+  await s.stop(); s = make(); await s.start(); await connected();
+  for (const f of await readdir(folder)) { const text = await readFile(join(folder, f), "utf8"); assert.equal((await stat(join(folder, f))).mode & 0o77, 0, f); for (const secret of [first.access, first.refresh, "blue sign", "price page", "needs me"]) assert.ok(!text.includes(secret), `${f} has ${secret}`); }
+  assert.doesNotMatch(log.join("\n"), /sign|price|needs me|Bearer/);
+  assert.doesNotMatch(cf.all.values().next().value!.relay.output.join("\n"), /sign|price|needs me|Bearer/);
+});
+test("disconnected and removed: the keys are worth nothing", async () => {
+  await s.act({ do: "disconnect", id: (await s.view()).connections[0]!.id }); assert.equal((await first.rpc("tools/list")).status, 401);
+  const last = await getIn(); const v = await s.act({ do: "remove", gone: true });
+  assert.deepEqual([v.address.state, v.line, v.mcp, v.connections.length], ["none", "off", null, 0]);
+  assert.equal((await last.a.rpc("tools/list")).status, 401);
+});

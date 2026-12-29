@@ -1,0 +1,27 @@
+import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { cloudflareBase, relayOpener } from "./server/relay/cloudflare-api.ts";
+import { chatsOf } from "./server/paseo.ts";
+import { Service } from "./server/service.ts";
+import { actRpc, chatsRpc, linkRpc, viewRpc } from "./shared/contract.ts";
+
+/** Who may talk with Paseo is a person's to say, in Settings. An agent has the same connection to Paseo, but says who it is. */
+function person({ origin, account }: PluginHandlerContext): void {
+  if (origin.agentId || origin.scheduleId || origin.transport === "plugin" || account.service) throw new Error("Only a person can do this, in Paseo, Settings, Paseo by voice.");
+}
+
+export default async function contribute(server: PluginServerContext) {
+  const log = (line: string) => console.error(`[voice] ${line}`);
+  const service = new Service({ directory: server.dataDir, version: "0.1.0", chats: chatsOf(server.paseo), cloudflare: cloudflareBase(), open: relayOpener(), log });
+  const started = service.start().catch(error => log(`start: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
+
+  server.handle(viewRpc, (_, context) => { person(context); return service.view(); });
+  server.handle(chatsRpc, async (_, context) => { person(context); return { chats: await service.chatList() }; });
+  server.handle(actRpc, (input, context) => { person(context); return service.act(input); });
+  server.handle(linkRpc, async ({ to }, context) => { person(context); return { url: await service.link(to) }; });
+
+  // Every agent's turns come by here. Paseo is asked nothing unless something said is with that one.
+  server.addHook("agent.turn.after", async ({ agent, turnId, outcome }) => { void service.turnEnded(agent.id, turnId, outcome.kind).catch(e => log(`after a turn: ${(e as Error).name}`)); });
+  server.addHook("agent.permission.before", async ({ agent }) => { void service.needsOk(agent.id).catch(e => log(`a question: ${(e as Error).name}`)); });
+
+  return async () => { await started; await service.stop(); };
+}

@@ -1,0 +1,38 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+
+/** What Settings shows and does. A person's page only: the server refuses these from an agent (index.server.ts). */
+export const app = z.enum(["ChatGPT", "Claude"]);
+const words = z.object({ problem: z.string(), fix: z.string() });
+export const view = z.object({
+  /** Who answers. `there`: it can. */ chat: z.object({ id: z.string(), title: z.string(), there: z.boolean() }).nullable(),
+  address: z.object({ state: z.enum(["none", "making", "starting", "keep", "ready"]), until: z.number().nullable(), claim: z.boolean(), trouble: words.extend({ accounts: z.array(z.object({ id: z.string(), name: z.string() })) }).nullable(), late: words.nullable(), gone: z.boolean(), old: z.boolean() }),
+  line: z.enum(["off", "connecting", "connected", "replaced", "refused", "old"]),
+  /** What the app is given. */ mcp: z.string().nullable(),
+  connect: z.object({ app, until: z.number(), /** Typed on the page. */ page: z.string().nullable(), /** Said in the app. */ code: z.string().nullable(), waiting: z.number() }).nullable(),
+  connections: z.array(z.object({ id: z.string(), app, at: z.number(), used: z.number() })),
+  /** A connection that ended without the person: shown until they read it. */ ended: z.object({ app, why: z.enum(["code", "stolen"]), at: z.number() }).nullable(),
+});
+export type View = z.infer<typeof view>;
+export const viewRpc = defineRpc({ name: "voice.view", input: z.object({}), output: view });
+export const chatsRpc = defineRpc({ name: "voice.chats", input: z.object({}), output: z.object({ chats: z.array(z.object({ id: z.string(), title: z.string(), project: z.string().nullable() })) }) });
+export const actInput = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("chat"), id: z.string().max(200).nullable() }),
+  /** They read whose terms they accept with it. */ z.object({ do: z.literal("make") }),
+  z.object({ do: z.literal("make-with"), token: z.string().max(400), account: z.string().max(40).nullable() }),
+  z.object({ do: z.literal("kept"), yes: z.boolean() }),
+  z.object({ do: z.literal("cancel") }),
+  z.object({ do: z.literal("disconnect"), id: z.string().max(40) }),
+  z.object({ do: z.literal("here") }),
+  z.object({ do: z.literal("read") }),
+  /** `gone`: they said that the apps don't have it any more. */ z.object({ do: z.literal("remove"), gone: z.literal(true) }),
+]);
+export type Act = z.infer<typeof actInput>;
+export const actRpc = defineRpc({ name: "voice.act", input: actInput, output: view });
+/** Links that let somebody in: each only by a press, and never in the view. */
+export const linkRpc = defineRpc({ name: "voice.link", input: z.object({ to: z.enum(["ChatGPT", "Claude", "keep", "cloudflare"]) }), output: z.object({ url: z.string().nullable() }) });
+
+/** Rows in the chat. */
+export const ROW_KIND = "voice";
+export const row = z.object({ what: z.enum(["passed", "connected", "refused", "stolen", "disconnected"]), app, at: z.number() });
+export type Row = z.infer<typeof row>;

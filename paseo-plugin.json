@@ -1,0 +1,6 @@
+{
+  "id": "voice",
+  "name": "Paseo by voice",
+  "description": "Talk with one of your agents in the ChatGPT or Claude app, also in the car.",
+  "requirements": { "paseo": ">=0.23.0" }
+}

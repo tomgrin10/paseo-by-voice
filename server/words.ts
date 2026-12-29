@@ -1,0 +1,26 @@
+import { plain } from "../shared/spoken.ts";
+export { plain, prompt } from "../shared/spoken.ts";
+
+/** What is said becomes what the agent reads, and what it answers becomes something to hear (docs/design.md). */
+export const MAX_WORDS = 2_000, MAX_HEARD = 700;
+
+/** To find the same words again. */
+export const sameWords = (s: string): string => plain(s).toLowerCase().replace(/[\p{P}\p{S}]/gu, "").replace(/\s+/g, " ").trim();
+
+/** What is read out: the plugin itself takes out what nobody can listen to, and ends at a whole sentence. */
+export function heard(answer: string): { text: string; more: boolean } {
+  let more = false;
+  const left = (s: string) => { more = true; return s; };
+  let t = answer.replace(/```[\s\S]*?(?:```|$)/g, () => left(" ")).replace(/^\s*\|.*$/gm, () => left(" ")).replace(/^\s*(?:[-*_] ?){3,}$/gm, " ");
+  t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, () => left(" ")).replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/<?\bhttps?:\/\/[^\s>)]+>?/gi, () => left("a link")).replace(/<\/?[a-z][^>]*>/gi, " ");
+  t = t.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, () => left("")).replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi, () => left(""));
+  // A heading or a list entry is a sentence of its own.
+  t = t.split(/\n+/).map(l => l.replace(/^\s*(?:#{1,6}|>|[-*+•]|\d{1,2}[.)])\s+/, "").replace(/[*_`~]+/g, m => m.includes("_") && m.length === 1 ? m : "").trim()).filter(Boolean).map(l => /[.!?:;,…]$/.test(l) ? l : `${l}.`).join(" ");
+  t = plain(t).replace(/ ([.,;:!?])/g, "$1").replace(/\( *\)/g, "").replace(/ {2,}/g, " ").trim();
+  if (t.length > MAX_HEARD) {
+    more = true;
+    const cut = t.slice(0, MAX_HEARD), end = Math.max(...[". ", "! ", "? "].map(e => cut.lastIndexOf(e)));
+    t = end > MAX_HEARD / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length)}…`;
+  }
+  return { text: t, more };
+}

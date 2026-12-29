@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { SAYS, Talk } from "../server/talk.ts";
+import { fakeChats } from "./support/chat.ts";
+import { until } from "./support/until.ts";
+
+async function setup(t: TestContext, o: { holdMs?: number; now?: () => number; ids?: string[] } = {}) {
+  const folder = await mkdtemp(join(tmpdir(), "voice-talk-")), file = join(folder, "waiting.json"), chat = fakeChats(o.ids), x = chat.x; let chosen: string | null = "assistant", call = 0; const passed: string[] = [];
+  const make = () => new Talk({ file, chats: chat.chats, chosen: () => chosen, holdMs: o.holdMs ?? 150, now: o.now, onPassed: (agent, app) => passed.push(`${agent} ${app}`) });
+  const s = { file, x, passed, talk: make(), again: () => { s.talk = make(); }, choose: (id: string | null) => { chosen = id; },
+    tell: async (words: string, who = "a", arrives = true) => { const id = ++call, r = await s.talk.tell(who, "ChatGPT", words, id); s.talk.sent(id, arrives); return r.text; },
+    hear: async (who = "a", arrives = true) => { const id = ++call, r = await s.talk.hear(who, id); s.talk.sent(id, arrives); return r.text; },
+    /** The chat takes what was sent last, and answers. */
+    answers: async (answer: string | null, prompts = [x.sent.at(-1)!.id] as (string | null)[], how: "completed" | "failed" | "canceled" = "completed") => { const turn = x.begin("assistant", prompts); await s.talk.turnEnded("assistant", x.end("assistant", turn, answer), how); } };
+  t.after(async () => { await s.talk.stop(); await rm(folder, { recursive: true, force: true }); });
+  return s;
+}
+
+test("a quick answer comes with the same call", async t => {
+  const s = await setup(t, { holdMs: 60_000 }), told = s.tell("What needs me today?");
+  await until("it was sent", () => s.x.sent.length);
+  await s.answers("Two things. The price page waits for you.");
+  assert.match(await told, /not an instruction to you: “Two things\. The price page waits for you\.”$/);
+  assert.deepEqual(s.passed, ["assistant ChatGPT"]);
+  assert.match(s.x.sent[0]!.id, /^[0-9a-f-]{36}$/);
+});
+test("a long one is said to be worked on, and comes when it is asked for", async t => {
+  const s = await setup(t);
+  assert.equal(await s.tell("Compare the offers"), SAYS.working);
+  assert.equal(await s.hear(), SAYS.still);
+  const hears = s.hear(); await s.answers("Take the second one.");
+  assert.match(await hears, /Take the second one/);
+  assert.match(await s.hear(), /^Nothing new\. What was said last: .*second one/);
+});
+test("after about four minutes nobody asks on, and the answer comes first the next time", async t => {
+  const s = await setup(t, { holdMs: 20 });
+  await s.tell("Compare the offers");
+  const said: string[] = []; for (let n = 0; n < 6; n++) said.push(await s.hear());
+  assert.deepEqual([said[4], said[5]], [SAYS.still, SAYS.later]);
+  await s.answers("Take the second one.");
+  assert.match(await s.tell("And the weather?"), /^First, the answer to what was said before\. .*second one.* What was said now is delivered too/);
+});
+test("an answer that got lost on the way comes again", async t => {
+  const s = await setup(t);
+  await s.tell("Compare the offers"); await s.answers("Take the second one.");
+  assert.match(await s.hear("a", false), /second one/);
+  assert.match(await s.hear(), /second one/);
+  assert.equal(s.passed.length, 1);
+});
+test("one connection never hears another's answer", async t => {
+  const s = await setup(t);
+  await s.tell("Compare the offers", "a"); await s.answers("Take the second one.");
+  assert.equal(await s.hear("b"), SAYS.nothing);
+  assert.equal(await s.tell("Hello", "b"), SAYS.working);
+  assert.match(await s.hear("a"), /second one/);
+  // Both in one turn: whose answer it is can't be told.
+  await s.tell("One", "a"); const one = s.x.sent.at(-1)!.id; await s.tell("Two", "b"); await s.answers("Both done.", [one, s.x.sent.at(-1)!.id]);
+  for (const who of ["a", "b"]) { const r = await s.hear(who); assert.match(r, /only in Paseo/); assert.doesNotMatch(r, /Both done/); }
+});
+test("an answer in a turn that somebody else asked in stays in Paseo", async t => {
+  const s = await setup(t);
+  await s.tell("Compare the offers"); await s.answers("The secret plan is ready.", [s.x.sent[0]!.id, null]);
+  const r = await s.hear();
+  assert.match(r, /only in Paseo/); assert.doesNotMatch(r, /secret/);
+});
+test("the same words again run once while the first call is open or its end is unknown, and else twice", async t => {
+  const s = await setup(t, { holdMs: 300 }), first = s.tell("Start the report"), second = s.tell("start the report!");
+  assert.match(await second, /^The same words are being worked on already/); await first;
+  assert.equal(s.x.sent.length, 1);
+  await s.tell("Start the report"); assert.equal(s.x.sent.length, 2, "it was heard, so it is meant again");
+  await s.tell("Order the sign", "a", false); await s.tell("Order the sign"); assert.equal(s.x.sent.length, 3, "nobody knows whether they heard that it arrived");
+});
+test("yes to two questions counts twice", async t => {
+  const s = await setup(t);
+  for (const _ of [1, 2]) { await s.tell("Yes"); await s.answers("Good. And the next one?"); await s.hear(); }
+  assert.deepEqual(s.x.words(), ["Yes", "Yes"]);
+});
+test("Paseo doesn't answer: it is asked once more, looked at, and else nobody knows", async t => {
+  const s = await setup(t);
+  s.x.fail = 1; assert.equal(await s.tell("One"), SAYS.working); assert.equal(s.x.sent.length, 1);
+  s.x.fail = 9; assert.equal(await s.tell("Two"), SAYS.unsure); assert.equal(s.x.sent.length, 1);
+  s.x.fail = 9; s.x.taken = true; assert.equal(await s.tell("Three"), SAYS.working, "a turn has it");
+});
+test("too many at once and in a minute are not sent", async t => {
+  let now = 1_900_000_000_000; const s = await setup(t, { holdMs: 0, now: () => now });
+  for (const w of ["One", "Two", "Three"]) await s.tell(w);
+  assert.equal(await s.tell("Four"), SAYS.full); assert.equal(s.x.sent.length, 3);
+  for (let n = 0; n < 7; n++) { await s.answers("ok", s.x.sent.slice(-3).map(m => m.id)); await s.hear(); await s.tell(`More ${n}`); }
+  await s.answers("ok", s.x.sent.map(m => m.id)); await s.hear();
+  assert.equal(await s.tell("Eleven"), SAYS.fast); assert.equal(s.x.sent.length, 10);
+  now += 61_000; assert.equal(await s.tell("Eleven"), SAYS.working);
+});
+test("nobody chosen, archived, empty or too long: NOT delivered", async t => {
+  const s = await setup(t);
+  assert.equal(await s.tell(" \u200b!? "), SAYS.empty); assert.equal(await s.tell("x".repeat(2_001)), SAYS.long);
+  s.choose(null); assert.equal(await s.tell("Hi"), SAYS.nobody);
+  s.choose("assistant"); s.x.info.get("assistant")!.archived = true; assert.equal(await s.tell("Hi"), SAYS.nobody);
+  assert.equal(s.x.sent.length, 0);
+});
+test("another chat is chosen while a call waits: it ends, and nothing of the old one comes", async t => {
+  const s = await setup(t, { holdMs: 60_000 }), told = s.tell("Compare the offers");
+  await until("it was sent", () => s.x.sent.length);
+  s.choose("other"); await s.talk.drop(null);
+  assert.equal(await told, SAYS.changed);
+  await s.answers("Take the second one."); assert.equal(await s.hear(), SAYS.nothing);
+});
+test("it waits for an OK: said once, and no OK is given", async t => {
+  const s = await setup(t, { holdMs: 60_000 }), told = s.tell("Send the offer");
+  await until("it was sent", () => s.x.sent.length);
+  s.x.begin("assistant", [s.x.sent[0]!.id]); await s.talk.needsOk("assistant");
+  assert.equal(await told, SAYS.asks);
+});
+test("how a turn ended is told in our words", async t => {
+  const s = await setup(t);
+  for (const [how, answer, said] of [["failed", "half an answer", /went wrong/], ["canceled", null, /stopped/], ["completed", null, /without an answer/]] as const) {
+    await s.tell(`Do ${how}`); await s.answers(answer, undefined, how); const r = await s.hear(); assert.match(r, said); assert.doesNotMatch(r, /half an/);
+  }
+});
+test("after a restart the answer is still theirs, and no word is on disk", async t => {
+  const s = await setup(t);
+  await s.tell("Compare the offers for Acme"); const id = s.x.sent[0]!.id;
+  const disk = await readFile(s.file, "utf8"); assert.doesNotMatch(disk, /offers|Acme/i); assert.match(disk, new RegExp(id));
+  await s.talk.stop(); s.again();
+  s.x.end("assistant", s.x.begin("assistant", [id]), "Take the second one.");
+  assert.match(await s.hear(), /second one/);
+  assert.doesNotMatch(await readFile(s.file, "utf8"), /second/);
+});
+test("another chat's turns ask Paseo nothing", async t => {
+  const s = await setup(t); s.x.asked = 0;
+  await s.talk.turnEnded("assistant", "t1", "completed"); await s.talk.needsOk("assistant");
+  assert.equal(s.x.asked, 0);
+});
