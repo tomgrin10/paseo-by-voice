@@ -1,0 +1,177 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { Icon, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
+import { Chats } from "./chats";
+import { Button, errorText } from "./kit";
+import { Busy, Card, codeText, fieldStyle, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
+import { pressed } from "./press";
+
+/** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
+const KEY = ["voice", "view"], TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/", TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
+type App = "ChatGPT" | "Claude";
+type Page = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void; go: (to: App | "keep" | "cloudflare", id?: string) => void };
+const timeOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const dayOf = (ms: number) => new Date(ms).toDateString() === new Date().toDateString() ? `today at ${timeOf(ms)}` : `on ${new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+/** How much of a time is left, in words that change once a minute. */
+function useLeft(until: number | null): string | null {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (until === null) return; const t = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(t); }, [until]);
+  if (until === null) return null;
+  const m = Math.ceil((until - now) / 60_000); return m <= 1 ? "Less than a minute left" : `${m} minutes left`;
+}
+
+export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
+  const kit = useKit(theme, layout.compact), toast = useToast(), cache = useQueryClient(), read = useRpc(viewRpc), act = useRpc(actRpc), link = useRpc(linkRpc);
+  const page = useQuery({ queryKey: KEY, queryFn: () => read({}), staleTime: 0, retry: false, refetchOnWindowFocus: true,
+    // Quick only while somebody has to do something elsewhere, and never while nobody looks.
+    refetchInterval: q => { const v = q.state.data; return !v ? 5_000 : v.connect || ["making", "starting", "keep"].includes(v.address.state) || v.address.state === "ready" && v.line !== "connected" ? 1_500 : v.connections.length ? 20_000 : false; } });
+  const change = useMutation({ mutationFn: async (x: { id: string; act?: Act; to?: App | "keep" | "cloudflare" }) => {
+    if (x.act) return act(x.act);
+    const { url } = await link({ to: x.to! }); if (!url) throw new Error("That link isn't there any more."); open(url); return read({});
+  }, onSuccess: v => cache.setQueryData(KEY, v), onError: error => { toast.error(errorText(error)); void page.refetch(); } });
+  const v = page.data;
+  if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
+  const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }) };
+  return <View testID="voice-settings" style={{ gap: 20 }}>
+    <SettingsSection title="Who answers"><Who {...p} /></SettingsSection>
+    <SettingsSection title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</SettingsSection>
+    <SettingsSection title="What you can do by voice"><Card kit={kit}>
+      <Text style={kit.t.body}>Ask, look things up, and start work that can be undone.</Text>
+      <Text style={kit.t.meta}>Your agent is told that your words were spoken and may be misheard, and to keep whatever others would see or can't be undone for your press in Paseo.</Text>
+      <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
+    </Card></SettingsSection>
+    {v.address.state === "ready" ? <Remove {...p} /> : null}
+  </View>;
+}
+
+const Btn = ({ p: { kit, doing }, id, title, onPress, kind, icon, disabled }: { p: Page; id: string; title: string; onPress: () => void; kind?: "primary" | "secondary" | "ghost"; icon?: string; disabled?: boolean }) =>
+  <Button theme={kit.theme} compact={kit.compact} title={title} kind={kind} icon={icon} onPress={onPress} {...pressed(doing, id, disabled)} testID={`voice-${id}`} />;
+
+function Who(p: Page) {
+  const { kit, v, act, doing } = p, { t } = kit, [choosing, setChoosing] = useState(false);
+  return <Card kit={kit} testID="voice-who">
+    {choosing ? <Chats kit={kit} now={v.chat?.id ?? null} busy={doing !== null} onClose={() => setChoosing(false)} onPick={id => { act({ do: "chat", id }); setChoosing(false); }} />
+      : <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label} numberOfLines={1}>{v.chat ? `Your words go to ${v.chat.title}` : "Choose who hears you"}</Text><Text style={t.meta}>Only this chat hears you and answers. Nothing else in Paseo can be reached by voice.</Text></View>
+        <Btn p={p} id="choose" title={v.chat ? "Change" : "Choose"} kind={v.chat ? "secondary" : "primary"} onPress={() => setChoosing(true)} />
+      </View>}
+    {v.chat && !v.chat.there && !choosing ? <Warning kit={kit} words="This chat was archived or deleted. Choose another one: until then nobody hears you." /> : null}
+  </Card>;
+}
+
+/** The three steps, one open at a time. */
+function SetUp(p: Page) {
+  const { kit, v } = p, ready = v.address.state === "ready", now = !v.chat ? 0 : !ready ? 1 : v.connect?.waiting ? 3 : 2;
+  return <Card kit={kit} testID="voice-setup">
+    <Ended {...p} />
+    <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={ready ? "done" : now === 1 ? "now" : "later"}>
+      {!v.chat ? null : ready ? <LineState {...p} /> : <Address {...p} />}
+    </Step>
+    <Step kit={kit} n={2} title="Add it in ChatGPT or Claude" hint="Do this once on a computer. After that it works in the app on your phone too." state={now === 2 ? "now" : now > 2 ? "done" : "later"}>{now === 2 ? <AddIt {...p} /> : null}</Step>
+    <Step kit={kit} n={3} title="Say the digits" hint="So Paseo knows that it's you and nobody else." state={now === 3 ? "now" : "later"}>{now === 3 ? <SayIt {...p} /> : null}</Step>
+  </Card>;
+}
+function Address(p: Page) {
+  const { kit, v: { address: a }, go, act } = p, { t, compact, theme } = kit, left = useLeft(a.state === "keep" ? a.until : null), [hand, setHand] = useState(false), [token, setToken] = useState("");
+  const trouble = a.trouble ? <Warning kit={kit} tone="danger" words={`${a.trouble.problem} ${a.trouble.fix}`} testID="voice-trouble" /> : null;
+  if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /></View></>;
+  if (a.state === "making") return <Busy kit={kit} words="Making it. This takes up to a minute." />;
+  if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} /> : null}<Busy kit={kit} words="It's there. Waiting until it answers, which takes a minute or two." /></>;
+  if (a.state === "keep") return <>
+    <Text style={t.body}>Now make it yours. Cloudflare's page opens: sign in or make a free account there, and press Claim.</Text>
+    <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /><Btn p={p} id="kept" title="I kept it" onPress={() => act({ do: "kept", yes: true }, "kept")} /></View>
+    <Text style={t.meta}>{`${left}, then Cloudflare deletes it. Whoever opens that page can take it, so don't send it to anybody.`}</Text>
+  </>;
+  if (hand) return <>
+    {trouble}
+    <Lines kit={kit} lines={["Open Cloudflare's page below and press Continue to summary, then Create Token.", "Copy the token and paste it here. It is used once and not kept."]} />
+    <Link kit={kit} title="Cloudflare: make a token" url={`${TOKENS}?permissionGroupKeys=${encodeURIComponent(JSON.stringify([{ key: "workers_scripts", type: "edit" }, { key: "account_settings", type: "read" }]))}&accountId=*&zoneId=all&name=${encodeURIComponent("Paseo by voice")}`} />
+    <View style={{ flexDirection: "row", gap: 10 }}><TextInput accessibilityLabel="Cloudflare token" secureTextEntry autoCorrect={false} autoCapitalize="none" value={token} onChangeText={setToken} placeholder="Token" placeholderTextColor={theme.colors.foregroundMuted} style={fieldStyle(kit)} testID="voice-token" /></View>
+    {a.trouble?.accounts.length ? <View style={row}>{a.trouble.accounts.map(x => <Btn key={x.id} p={p} id={`account-${x.id}`} title={x.name} disabled={!token.trim()} onPress={() => { act({ do: "make-with", token, account: x.id }, `account-${x.id}`); setToken(""); }} />)}</View>
+      : <View style={row}><Btn p={p} id="make-with" title="Set it up" kind="primary" disabled={!token.trim()} onPress={() => { act({ do: "make-with", token, account: null }); if (!compact) setToken(""); }} /><Btn p={p} id="back" title="Back" kind="ghost" onPress={() => setHand(false)} /></View>}
+  </>;
+  return <>
+    {trouble}
+    <View style={row}><Btn p={p} id="make" title="Set it up" kind="primary" onPress={() => act({ do: "make" })} /><Btn p={p} id="hand" title="Use a Cloudflare token" kind="ghost" onPress={() => setHand(true)} /></View>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4 }}><Text style={t.meta}>It's free. By pressing Set it up you accept Cloudflare's</Text><Link kit={kit} title="terms" url={TERMS} /><Text style={t.meta}>and</Text><Link kit={kit} title="privacy policy" url={PRIVACY} /><Text style={t.meta}>.</Text></View>
+  </>;
+}
+function LineState({ kit, v, act, ...rest }: Page) {
+  const p = { kit, v, act, ...rest };
+  if (v.address.gone) return <Warning kit={kit} words="The address doesn't answer any more. If it wasn't kept at Cloudflare, it is gone: remove it below and set it up again." />;
+  if (v.line === "connected") return null;
+  if (v.line === "replaced") return <><Warning kit={kit} words="Another computer with a copy of these settings took the connection. If that wasn't you, remove the address below." /><View style={row}><Btn p={p} id="here" title="Connect here again" onPress={() => act({ do: "here" })} /></View></>;
+  if (v.line === "refused" || v.line === "old") return <Warning kit={kit} words="The program at Cloudflare doesn't accept this computer any more. Remove the address below and set it up again." />;
+  return <Busy kit={kit} words="Connecting to your address" />;
+}
+function Copyable({ kit, text }: { kit: Kit; text: string }) {
+  const c = kit.theme.colors;
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+    <View style={{ flexShrink: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 }}><Text selectable testID="voice-address" style={codeText(kit)}>{text}</Text></View>
+    <Button theme={kit.theme} compact={kit.compact} title="Copy" icon="Copy" onPress={() => kit.copy(text)} />
+  </View>;
+}
+function AddIt(p: Page) {
+  const { kit, v, go, act } = p, { t } = kit, left = useLeft(v.connect?.until ?? null), to = v.connect?.app;
+  if (!to) return <><Text style={t.body}>On ChatGPT Business only an owner or admin can add it.</Text><View style={row}><Btn p={p} id="ChatGPT" title="Connect ChatGPT" icon="ExternalLink" kind="primary" disabled={v.line !== "connected"} onPress={() => go("ChatGPT")} /><Btn p={p} id="Claude" title="Connect Claude" icon="ExternalLink" disabled={v.line !== "connected"} onPress={() => go("Claude")} /></View></>;
+  return <>
+    {to === "ChatGPT" ? <><Lines kit={kit} lines={["On the page that opened, press +, then Add custom MCP server.", "Name it Paseo, and paste this address as Server URL:"]} /><Copyable kit={kit} text={v.mcp ?? ""} /><Text style={t.body}>Leave OAuth chosen, tick the box, and press Create as a plugin. Then press Allow on Paseo's page.</Text></>
+      : <><Lines kit={kit} lines={["On the page that opened, the name and address are filled in. Press Add.", "Press Connect there, and then Allow on Paseo's page."]} /><Copyable kit={kit} text={v.mcp ?? ""} /></>}
+    {v.connect?.page ? <View style={{ gap: 4 }}><Text style={t.body}>The page asks for a number. It is:</Text><Digits kit={kit} code={`${v.connect.page.slice(0, 4)} ${v.connect.page.slice(4)}`} /></View> : null}
+    <View style={row}><Btn p={p} id="cancel" title="Cancel" onPress={() => act({ do: "cancel" })} /><Busy kit={kit} words={`Waiting for ${to}. ${left}.`} /></View>
+  </>;
+}
+const Digits = ({ kit, code }: { kit: Kit; code: string }) => <Text selectable accessibilityLabel={code.split("").join(" ")} testID="voice-digits" style={{ ...codeText(kit), fontSize: 28, lineHeight: 36, letterSpacing: 4, fontWeight: "700" }}>{code}</Text>;
+function SayIt(p: Page) {
+  const { kit, v: { connect: c }, act } = p, left = useLeft(c?.until ?? null);
+  if (!c?.code) return null;
+  const code = `${c.code.slice(0, 3)} ${c.code.slice(3)}`;
+  return <>
+    <Text style={kit.t.body}>{`Open a new conversation in ${c.app} and say or type:`}</Text>
+    <Text style={[kit.t.body, { fontWeight: "600" }]}>“Tell Paseo the digits”</Text><Digits kit={kit} code={code} />
+    <Text style={kit.t.meta}>{`${c.app} asks on the screen whether it may send that. Press Allow.`}</Text>
+    {c.waiting > 1 ? <Warning kit={kit} words={`${c.waiting} connections are waiting. Only the one that says these digits gets in.`} /> : null}
+    <View style={row}><Btn p={p} id="cancel" title="Cancel" onPress={() => act({ do: "cancel" })} /><Busy kit={kit} words={`Waiting for the digits. ${left}.`} /></View>
+  </>;
+}
+function Ended({ kit, v, act, ...rest }: Page) {
+  if (!v.ended) return null;
+  const { app, why } = v.ended;
+  return <View style={{ gap: 10 }}><Warning kit={kit} tone="danger" testID="voice-ended" words={why === "code" ? `A connection from ${app} was ended, because it said the wrong digits five times. If that wasn't you, somebody else tried.` : `${app} was disconnected, because one of its keys was used twice. Somebody may have copied it. Connect it again if you want to go on.`} />
+    <View style={row}><Btn p={{ kit, v, act, ...rest }} id="read" title="OK" onPress={() => act({ do: "read" })} /></View></View>;
+}
+function Connected(p: Page) {
+  const { kit, v, act, go } = p, { t, theme: { colors: c } } = kit, on = new Set(v.connections.map(x => x.app)), other = (["ChatGPT", "Claude"] as const).find(a => !on.has(a)), ok = v.line === "connected";
+  return <Card kit={kit} testID="voice-connected">
+    <Ended {...p} />
+    {v.connections.map((x, n) => <View key={x.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, ...(n ? { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12 } : {}) }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ok ? c.statusSuccess : c.foregroundMuted }} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{x.app}</Text><Text style={t.meta}>{`Connected ${dayOf(x.at)}. Last used ${dayOf(x.used)}.`}</Text></View>
+      <Btn p={p} id={`off-${x.id}`} title="Disconnect" onPress={() => act({ do: "disconnect", id: x.id }, `off-${x.id}`)} />
+    </View>)}
+    <LineState {...p} />
+    <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 4 }}>
+      <Text style={t.body}>Say: <Text style={{ fontWeight: "600" }}>“Ask Paseo what needs me today.”</Text></Text>
+      <Text style={t.meta}>In a new conversation it asks once on the screen before it sends. Allow it for that conversation before you drive.</Text>
+    </View>
+    {v.connect ? v.connect.waiting ? <SayIt {...p} /> : <AddIt {...p} /> : other ? <View style={row}><Btn p={p} id={other} title={`Connect ${other} too`} icon="ExternalLink" disabled={!ok} onPress={() => go(other)} /></View> : null}
+  </Card>;
+}
+/** Not done before the apps forgot the address: at Cloudflare somebody else could get the same name later. */
+function Remove(p: Page) {
+  const { kit, act, go } = p, { t, theme: { colors: c } } = kit, [asked, setAsked] = useState(false), [apps, setApps] = useState(false), [cloud, setCloud] = useState(false);
+  const Tick = ({ on, set, id, children }: { on: boolean; set: (v: boolean) => void; id: string; children: ReactNode }) => <Pressable testID={`voice-tick-${id}`} accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on} onPress={() => set(!on)} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", minHeight: kit.compact ? 44 : 24 }}>
+    <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text style={[t.body, { flex: 1 }]}>{children}</Text></Pressable>;
+  return <SettingsSection title="Your address"><Card kit={kit} testID="voice-remove">
+    {!asked ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>Remove everything</Text><Text style={t.meta}>Disconnects the apps and lets go of the address at Cloudflare.</Text></View><Btn p={p} id="remove-ask" title="Remove" onPress={() => setAsked(true)} /></View>
+      : <>
+        <Text style={t.body}>Do these two yourself first. If an app still had the address later, it could send your words to whoever has it then.</Text>
+        <Tick id="apps" on={apps} set={setApps}>I deleted Paseo in ChatGPT and in Claude, wherever I had added it.</Tick>
+        <Tick id="cloud" on={cloud} set={setCloud}>I deleted the program on Cloudflare's page.</Tick>
+        <View style={row}><Btn p={p} id="cloudflare" title="Open Cloudflare" icon="ExternalLink" onPress={() => go("cloudflare")} /><Btn p={p} id="remove" title="Remove everything" kind="primary" disabled={!apps || !cloud} onPress={() => act({ do: "remove", gone: true })} /><Btn p={p} id="remove-no" title="Cancel" kind="ghost" onPress={() => setAsked(false)} /></View>
+      </>}
+  </Card></SettingsSection>;
+}

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Address } from "../server/relay/place.ts";
 import type { SocketLike } from "../server/relay/line.ts";
+import { Line } from "../server/relay/line.ts";
+import { makeKey, publicKey } from "../shared/wire.ts";
 import { fakeCloudflare, TOKEN } from "./support/fake-cloudflare.ts";
 import { until } from "./support/until.ts";
 
@@ -37,4 +39,19 @@ test("not kept: it is deleted, and after the hour nobody can say yes any more", 
 test("what couldn't be written down is taken away again, and Cloudflare's no is said without a token", async t => {
   const { a, s, cf } = await setup(t); (a as any).save = async () => { throw new Error("disk full"); }; await a.makeQuick(); await a.idle(); assert.equal(cf.script, null); assert.match((await a.view()).trouble!.problem, /couldn't be made/);
   delete (a as any).save; cf.fail = ["GET", 403]; await a.make(TOKEN, null); await a.idle(); const { trouble } = await a.view(); assert.ok(trouble); assert.doesNotMatch(JSON.stringify(trouble), new RegExp(TOKEN)); assert.ok(s);
+});
+
+/** Takes everybody in, and can't prove who it is. */
+function liar(): SocketLike {
+  const on: Record<string, ((e: { data?: unknown }) => void)[]> = {}, say = (m: unknown) => queueMicrotask(() => on.message?.forEach(f => f({ data: JSON.stringify(m) })));
+  setTimeout(() => say({ t: "hello", v: 1, nonce: "0".repeat(64), version: "1" }), 1);
+  return { send: d => { said.push(JSON.parse(d).t); say({ t: "ready", proof: "AAAA" }); say({ t: "ring", id: 1 }); say({ t: "ask", id: 1, asked: { method: "POST", path: "/mcp", query: "", headers: {}, body: "" } }); }, close: () => undefined, addEventListener: (type, fn) => { (on[type] ??= []).push(fn); } };
+}
+let said: string[] = [];
+test("whoever answers at the address without the relay's key gets nothing but a hello", async t => {
+  const { a, state, s } = await setup(t); await a.make(TOKEN, null); await a.idle(); (a as any).o.open = liar;
+  for (let n = 0; n < 2; n++) { (a as any).looked = 0; await a.view(); await a.idle(); } assert.equal((await a.view()).state, "starting"); assert.ok(state && s);
+  said = []; let asked = 0; const line = new Line({ open: liar, ask: async () => { asked++; return { status: 200, headers: {}, body: "" }; }, sent: () => undefined, keys: () => ["a key"], until: () => 1, backoff: { min: 5, max: 5 } });
+  line.start({ url: "wss://x.example", relayKey: publicKey(await makeKey()), key: await makeKey() });
+  await until("it tried again", () => said.length > 2); assert.deepEqual([...new Set(said)], ["hello"]); assert.equal(asked, 0); assert.equal(line.state, "connecting"); await line.stop();
 });

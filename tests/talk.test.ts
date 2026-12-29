@@ -47,7 +47,7 @@ test("an answer that got lost on the way comes again", async t => {
   const s = await setup(t);
   await s.tell("Compare the offers"); await s.answers("Take the second one.");
   assert.match(await s.hear("a", false), /second one/);
-  assert.match(await s.hear(), /second one/);
+  const again = await s.hear(); assert.match(again, /second one/); assert.doesNotMatch(again, /^Nothing new/);
   assert.equal(s.passed.length, 1);
 });
 test("one connection never hears another's answer", async t => {

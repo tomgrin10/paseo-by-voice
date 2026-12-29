@@ -86,7 +86,7 @@ export class Talk {
     const s: Said = { id: randomUUID(), connection, app, agent, at: now }, l: Live = { key: sameWords(clean), open: true, unsure: false, asked: 0 };
     this.said.push(s); this.live.set(s.id, l); this.calls.set(call, { told: [], sent: s.id, connection });
     await this.save();
-    if (!await this.give(s, prompt(app, clean))) { l.open = false; l.unsure = true; l.missed = true; return no(SAYS.unsure); }
+    if (!await this.give(s, prompt(app, clean, now))) { l.open = false; l.unsure = true; l.missed = true; return no(SAYS.unsure); }
     return this.wait(connection, call, until, s);
   }
   /** Paseo takes one id only once, so it may be asked a second time. */
