@@ -6,6 +6,7 @@
   "type": "module",
   "license": "MIT",
   "author": "Tom Gringauz",
+  "files": ["paseo-plugin.json", "assets/", "index.client.tsx", "index.server.ts", "client/", "server/", "shared/", "LICENSE", "README.md"],
   "scripts": {
     "relay": "node scripts/relay-modules.mjs",
     "typecheck": "tsc --noEmit",

@@ -1,0 +1,174 @@
+// Every state of the Settings page and the chat, in a real Paseo of its own, with stand-ins for Cloudflare and ChatGPT (tests/support).
+//   node --experimental-strip-types scripts/shots.mjs --out <dir>
+// Needs PLAYWRIGHT_CORE (a playwright-core folder), CHROMIUM (a browser binary) and the Paseo CLI (0.23 or newer) on PATH.
+// This Paseo has a temporary home, a port of its own and one agent that only says what a script gives it. The relay is the real
+// one, in Cloudflare's own engine on this computer. All names, addresses and keys are invented; no page outside is opened.
+import { execFile, spawn } from "node:child_process";
+import { openSync, realpathSync } from "node:fs";
+import * as fs from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { assistant, browser as cookies, pageOf } from "../tests/support/app.ts";
+import { fakeCloudflare, TOKEN } from "../tests/support/fake-cloudflare.ts";
+
+const exec = promisify(execFile), sleep = ms => new Promise(r => setTimeout(r, ms));
+const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+const out = resolve(arg("--out") ?? "shots"), repo = resolve(import.meta.dirname, "..");
+await fs.mkdir(out, { recursive: true });
+const root = await fs.mkdtemp(join(tmpdir(), "paseo-voice-shots-")), home = join(root, "paseo"), user = join(root, "user"), script = join(root, "script.json"), go2 = join(root, "go");
+await fs.mkdir(home); await fs.mkdir(user);
+const port = await new Promise(done => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => done(p)); }); });
+const paseo = realpathSync(process.env.PATH.split(delimiter).map(d => join(d, "paseo")).find(p => { try { return realpathSync(p); } catch { return false; } }));
+const cf = await fakeCloudflare();
+const LONG = "Compare the three offers for the new shop sign and tell me the best one";
+await fs.writeFile(script, JSON.stringify({
+  "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
+  [LONG]: [{ wait: go2 }, "Take the second one. It costs forty more than the cheapest, but they put it up themselves, and it has the longest warranty."],
+  "Good, and merge the price page": ["I'll keep the price page ready, and it waits for your press in Paseo."],
+  "Touch the site": [{ ask: true }, "Done."],
+  hello: ["Hello."],
+}));
+await fs.writeFile(join(user, ".gitconfig"), "[user]\n\tname = Dana Example\n");
+await fs.writeFile(join(root, "host.cjs"), 'const os = require("node:os"); os.hostname = () => "dev-box"; require("node:module").syncBuiltinESMExports();\n');
+await fs.writeFile(join(home, "config.json"), JSON.stringify({ pluginsEnabled: true, daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false }, mcp: { enabled: true, injectIntoAgents: true }, browserTools: { enabled: false } }, features: { webUi: { enabled: true } }, agents: { providers: { claude: { enabled: false }, codex: { enabled: false }, echo: { extends: "acp", label: "Echo", command: [process.execPath, join(repo, "tests/support/echo-agent.mjs")], env: { ECHO_LOG: join(root, "echo.log"), ECHO_SCRIPT: script } } } } }));
+// Nothing of the caller's session but its PATH: no agent id, password, sign-in or home.
+const env = { PATH: process.env.PATH, LANG: "C.UTF-8", TMPDIR: tmpdir(), HOME: user, XDG_CONFIG_HOME: join(user, ".config"), CLAUDE_CONFIG_DIR: join(user, ".claude"), CODEX_HOME: join(user, ".codex"), PASEO_HOME: home, PASEO_SERVER_ID: "srv_voiceshots", PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true",
+  PASEO_DICTATION_ENABLED: "false", PASEO_VOICE_MODE_ENABLED: "false", DBUS_SESSION_BUS_ADDRESS: "disabled:", PASEO_VOICE_CLOUDFLARE: cf.base, NODE_OPTIONS: `--require ${join(root, "host.cjs")}` };
+const log = openSync(join(out, "daemon.log"), "w"), daemon = spawn("paseo", ["daemon", "run", "--home", home], { env, stdio: ["ignore", log, log], detached: true });
+const kill = signal => { try { process.kill(-daemon.pid, signal); } catch { /* gone */ } };
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => process.exit(1));
+process.on("exit", () => kill("SIGKILL"));
+const cli = async (...a) => (await exec("paseo", ["--home", home, "--json", ...a], { env, timeout: 120_000 })).stdout;
+const until = async (what, check, ms = 30_000) => { const end = Date.now() + ms; for (let last; ;) { try { const v = await check(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw new Error(`timed out: ${what}${last ? ` (${String(last).slice(0, 200)})` : ""}`); await sleep(100); } };
+
+const results = [], check = (what, ok, why = "") => { results.push({ check: what, ok: !!ok, ...(ok ? {} : { why: String(why).slice(0, 400) }) }); console.log(ok ? "ok  " : "FAIL", what, ok ? "" : why); };
+let browser, client;
+try {
+  await until("the daemon", () => cli("plugin", "ls"), 90_000);
+  const pack = join(root, "pack"); await fs.mkdir(pack);
+  const [{ filename }] = JSON.parse((await exec("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", pack], { cwd: repo })).stdout);
+  await exec("tar", ["-xzf", join(pack, filename), "-C", pack]);
+  await cli("plugin", "install", join(pack, "package"));
+  const { DaemonClient } = createRequire(paseo)("@getpaseo/client/internal/daemon-client");
+  client = new DaemonClient({ url: `ws://127.0.0.1:${port}/ws`, clientId: "voice-shots", clientType: "cli", reconnect: { enabled: false }, suppressSendErrors: true });
+  await client.connect();
+  const call = (m, i = {}) => client.invokePluginRpc("voice", m, i), view = () => call("voice.view"), act = i => call("voice.act", i), link = async to => (await call("voice.link", { to })).url;
+  await until("the plugin", view, 90_000);
+  const { chromium } = createRequire(join(process.env.PLAYWRIGHT_CORE, "package.json"))(process.env.PLAYWRIGHT_CORE);
+  const fonts = join(root, "fonts.conf");
+  await fs.writeFile(fonts, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><selectfont><rejectfont><pattern><patelt name="family"><string>WenQuanYi Zen Hei</string></patelt></pattern></rejectfont></selectfont></fontconfig>`);
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ["--no-sandbox"], env: { ...process.env, FONTCONFIG_FILE: fonts } });
+  const pages = [], opened = [];
+  for (const [name, viewport, colorScheme, scale] of [["1440-light", { width: 1440, height: 1000 }, "light", 1], ["1440-dark", { width: 1440, height: 1000 }, "dark", 1], ["phone-light", { width: 390, height: 844 }, "light", 2], ["phone-dark", { width: 390, height: 844 }, "dark", 2], ["2560-light", { width: 2560, height: 1300 }, "light", 1], ["2560-dark", { width: 2560, height: 1300 }, "dark", 1]]) {
+    const context = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: scale, reducedMotion: "reduce" });
+    // Never a page outside this computer.
+    await context.route(u => !["127.0.0.1", "localhost"].includes(u.hostname), r => { opened.push(r.request().url()); return r.abort(); });
+    await context.addInitScript(theme => { try { localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" })); localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme })); } catch { /* none */ } }, colorScheme);
+    pages.push({ name, page: await context.newPage(), scale });
+  }
+  const settings = `http://127.0.0.1:${port}/settings/hosts/srv_voiceshots/plugins/voice/settings`, secrets = [TOKEN, "claimToken"];
+  /** One state in all six sizes at once. `marks`: what to look at. `before`: what a person does on the page first. */
+  const shot = async (name, marks, before, url = settings, wait = "voice-settings") => {
+    await Promise.all(pages.map(async ({ name: size, page, scale }) => {
+      const id = i => page.getByTestId(i).filter({ visible: true }).first();
+      try {
+        await page.goto(url); await id(wait).waitFor({ timeout: 40_000 });
+        if (before) await before(page, id);
+        await id(marks[0]).waitFor({ timeout: 15_000 }); await page.waitForTimeout(400);
+        await id(marks[0]).evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(200);
+        const boxes = [];
+        for (const m of marks) { const b = await id(m).boundingBox(); if (b) boxes.push([b.x - 5, b.y - 5, b.width + 10, b.height + 10].map(v => Math.max(0, Math.round(v * scale))).join(",")); }
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+        const leak = await page.evaluate(k => { const t = document.body.innerText; return k.some(x => t.includes(x)); }, secrets);
+        await page.screenshot({ path: join(out, `${name}-${size}.png`) });
+        results.push({ shot: `${name}-${size}`, ok: !wide && !leak, wide, leak, boxes });
+      } catch (error) { await page.screenshot({ path: join(out, `${name}-${size}-FAILED.png`) }).catch(() => undefined); results.push({ shot: `${name}-${size}`, ok: false, why: String(error).slice(0, 300), boxes: [] }); }
+    }));
+    console.log("shot", name, results.filter(r => r.shot?.startsWith(`${name}-`)).map(r => r.ok ? "ok" : `NOT OK ${r.why ?? (r.leak ? "a key on the page" : "wider than the page")}`).join(", "));
+  };
+
+  // Off by default.
+  const v0 = await view();
+  check("nothing set up: no call to Cloudflare, no line, no address", cf.calls.length === 0 && v0.line === "off" && v0.mcp === null && v0.address.state === "none");
+  await shot("1-start", ["voice-who", "voice-setup"]);
+  await shot("2-no-chats", ["voice-chats"], (_p, id) => id("voice-choose").click());
+  const dir = join(root, "site"); await fs.mkdir(dir); await exec("git", ["init", "-q", dir]);
+  const run = async title => { const r = JSON.parse(await cli("run", "--provider", "echo", "--title", title, "--cwd", dir, "hello")); return r.agentId ?? r.id; };
+  const chat = await run("Assistant"); for (const t of ["Shop site", "Price page", "Site helper for the shop, the blog and everything around them"]) await run(t);
+  await shot("3-choose", ["voice-chats"], (_p, id) => id("voice-choose").click());
+  await shot("4-find", ["voice-chats"], async (_p, id) => { await id("voice-choose").click(); await id(`voice-chat-${chat}`).waitFor(); await id("voice-find").fill("price"); await id(`voice-chat-${chat}`).waitFor({ state: "hidden" }); });
+  await act({ do: "chat", id: chat });
+  // The address.
+  await shot("5-address", ["voice-setup"]);
+  await shot("6-own-token", ["voice-setup"], (_p, id) => id("voice-hand").click());
+  cf.fail = ["POST", 429]; await act({ do: "make" }).catch(() => null); await until("Cloudflare's no", async () => (await view()).address.trouble);
+  await shot("7-cloudflare-says-no", ["voice-trouble"]);
+  let let_go; cf.hold = new Promise(r => { let_go = r; }); cf.quiet = true; await act({ do: "make" });
+  await until("it is being made", async () => (await view()).address.state === "making"); await shot("8-making", ["voice-setup"]);
+  let_go(); cf.hold = null; await until("it is there", async () => (await view()).address.state === "starting", 60_000); await shot("9-waiting-for-it", ["voice-setup"]);
+  cf.quiet = false; await until("it answers", async () => (await view()).address.state === "keep", 60_000);
+  await shot("10-keep-it", ["voice-setup"]);
+  check("before it is kept: no line and nobody can connect", (await view()).line === "off" && await link("ChatGPT").then(() => false, () => true));
+  await act({ do: "kept", yes: true }); await until("the line", async () => (await view()).line === "connected", 60_000);
+  await shot("11-connect", ["voice-setup"]);
+  // An app connects.
+  const origin = (await view()).mcp.replace(/\/mcp$/, ""); let place = 1;
+  const from = () => { const ip = `192.0.2.${place++}`; return (path, o = {}) => fetch(`${cf.here(`${origin}/`).replace(/\/$/, "")}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
+  const web = [];
+  const signIn = async (app, waiting) => {
+    const url = await link(app), go = from(), b = cookies(go), a = assistant(go, origin, app);
+    await b.get(new URL(url).pathname); if (waiting) await waiting();
+    await a.register(); const html = await (await b.get(a.page())).text(); web.push(html);
+    const allowed = await b.send({ page: pageOf(html), allow: "1" }); if ((await a.take(allowed.headers.get("location"))).status !== 200) throw new Error("no key"); return a;
+  };
+  const gpt = await signIn("ChatGPT", () => shot("12-add-in-chatgpt", ["voice-setup"]));
+  await shot("13-say-the-digits", ["voice-setup"]);
+  check("before the digits nothing reaches the chat", /six digits/.test(await gpt.tell("What needs me today?")));
+  const digits = async () => (await view()).connect.code;
+  check("the digits let it in", /^Connected\./.test(await gpt.tell(`the digits are ${await digits()}`)));
+  await shot("14-connected", ["voice-connected"]);
+  // The page that asks for the number, opened by a browser that Settings doesn't know.
+  { await link("Claude"); const go = from(), b = cookies(go), a = assistant(go, origin, "Claude"); await a.register(); web.push(await (await b.get(a.page())).text()); await until("the number", async () => (await view()).connect?.page); await shot("15-number-for-the-page", ["voice-connected"]); await act({ do: "cancel" }); }
+  for (const [n, html] of web.entries()) if (n !== 1 || web.length === 2) for (const { name, page, scale } of pages) { await page.setContent(html, { waitUntil: "load" }).catch(() => undefined); await page.screenshot({ path: join(out, `16-page-${n ? "number" : "allow"}-${name}.png`) }); results.push({ shot: `16-page-${n ? "number" : "allow"}-${name}`, ok: true, boxes: [], scale }); }
+  // Talking.
+  const short = await gpt.tell("What needs me today?"); check("a short question comes back with the chat's own answer", /Two things\. The price page waits/.test(short), short);
+  const t0 = Date.now(), working = await gpt.tell(LONG); check(`long work: told that it runs, after ${Math.round((Date.now() - t0) / 1000)} s`, /^Delivered\. Paseo is working/.test(working) && Date.now() - t0 < 45_000, working);
+  const hearing = gpt.hear(); await sleep(500); await fs.writeFile(go2, ""); const later = await hearing; check("and the answer comes as soon as it is there", /Take the second one/.test(later), later);
+  const merge = await gpt.tell("Good, and merge the price page"); check("an order to merge arrives with our words around it", /waits for your press/.test(merge) && /never a permission/.test((await fs.readFile(join(root, "echo.log"), "utf8"))), merge);
+  const ws = (await client.fetchAgent(chat)).agent.workspaceId, chatUrl = `http://127.0.0.1:${port}/h/srv_voiceshots/workspace/${ws}?open=agent:${chat}`;
+  await fetch(`http://127.0.0.1:${port}/`); await Promise.all(pages.map(async ({ page }) => { await page.goto(`http://127.0.0.1:${port}/`); const skip = page.getByText("Skip setup").filter({ visible: true }).first(); if (await skip.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { await skip.click(); await skip.waitFor({ state: "hidden" }); } }));
+  await shot("17-chat", ["voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
+  await shot("18-chat-what-the-agent-got", ["voice-raw"], (page) => page.getByRole("button", { name: "Show what the agent got" }).filter({ visible: true }).first().click(), chatUrl, "voice-said");
+  const asks = await gpt.tell("Touch the site"); check("a question that needs an OK is told, and only Paseo can answer it", /needs the person's OK/.test(asks), asks);
+  // Claude too, wrong digits, a stolen key.
+  const claude = await signIn("Claude"); await claude.tell(await digits()); await shot("19-both", ["voice-connected"]);
+  const wrong = await signIn("ChatGPT"), code = await digits(); for (let n = 0, g = 100_000; n < 5; g++) if (String(g) !== code) { await wrong.tell(String(g)); n++; }
+  await until("it is told", async () => (await view()).ended?.why === "code"); await shot("20-wrong-digits", ["voice-ended"]); await act({ do: "read" }); await act({ do: "cancel" });
+  const old = claude.refresh; await claude.renew(old); await claude.rpc("tools/list"); await claude.renew(old); await until("it is told", async () => (await view()).ended?.why === "stolen"); await shot("21-key-used-twice", ["voice-ended"]); await act({ do: "read" });
+  // An agent of this Paseo can't change who is let in.
+  const asAgent = await exec("paseo", ["--home", home, "--json", "plugin", "--help"], { env: { ...env, PASEO_AGENT_ID: chat } }).then(r => r.stdout, e => String(e.stderr ?? e)); await fs.writeFile(join(out, "plugin-help.txt"), asAgent);
+  // Reload: the connection stays.
+  await cli("plugin", "reload", "voice"); await until("the line again", async () => (await view()).line === "connected", 60_000);
+  check("after a reload the app still gets in, without a new sign-in", (await gpt.rpc("tools/list")).status === 200);
+  // Away.
+  await shot("22-remove", ["voice-remove"], async (_p, id) => { await id("voice-remove-ask").click(); await id("voice-tick-apps").click(); });
+  await cli("archive", chat).catch(e => console.log("archive:", String(e.stderr ?? e).slice(0, 200)));
+  await until("it isn't there", async () => !(await view()).chat?.there); const nobody = await gpt.tell("What needs me today?"); check("an archived chat: not delivered", /^NOT delivered/.test(nobody), nobody);
+  await shot("23-chat-archived", ["voice-who"]);
+  await cli("plugin", "disable", "voice"); await sleep(1_000); const off = await gpt.tell("What needs me today?"); check("the plugin is off: not delivered, and nothing is kept", /NOT delivered/.test(off), off);
+  await cli("plugin", "enable", "voice"); await until("the line again", async () => (await view()).line === "connected", 60_000);
+  await act({ do: "remove", gone: true }); const end = await view(); check("removed: no line, no address, nobody connected", end.line === "off" && end.mcp === null && !end.connections.length);
+  check("what the files keep has no word that was said", !await exec("grep", ["-rlE", "shop sign|price page|needs me today", join(home, "plugin-data", "voice")]).then(r => r.stdout.trim(), () => ""));
+  await fs.writeFile(join(out, "opened.json"), JSON.stringify([...new Set(opened)], null, 1));
+} catch (error) { check("the run", false, String(error?.stack ?? error)); } finally {
+  await fs.writeFile(join(out, "results.json"), JSON.stringify(results, null, 1));
+  await fs.copyFile(join(root, "echo.log"), join(out, "echo.log")).catch(() => undefined);
+  await browser?.close(); await client?.close?.(); kill("SIGTERM"); for (let i = 0; i < 50 && daemon.exitCode === null; i++) await sleep(100);
+  await cf.close(); await fs.rm(root, { recursive: true, force: true });
+}
+const bad = results.filter(r => !r.ok);
+console.log(bad.length ? `${bad.length} not ok` : `all ${results.length} ok`);
+process.exit(bad.length ? 1 : 0);
