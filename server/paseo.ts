@@ -1,9 +1,10 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ROW_KIND, type Row } from "../shared/contract.ts";
 import type { ChatInfo, Chats } from "./talk.ts";
 import { wholeTurnRows, type TimelinePage } from "./turn-rows.ts";
 import { turnsOf } from "./turns.ts";
 
+type PaseoApi = NonNullable<PluginServerContext["paseo"]>;
 type Snapshot = { id: string; title?: string | null; status?: string; archivedAt?: string | null; nextTurnPending?: boolean };
 const infoOf = (a: Snapshot): ChatInfo => ({ id: a.id, title: a.title?.trim() || "A chat without a name", archived: !!a.archivedAt, idle: a.status !== "running" && a.status !== "initializing" && !a.nextTurnPending });
 /** Paseo as a plugin has it: no connection of our own, and no password. */
