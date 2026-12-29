@@ -8,7 +8,7 @@ import { isPuzzle, solve } from "./puzzle.ts";
  */
 export type Temporary = { account: string; token: string; claim: string; until: number };
 export const TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/";
-const AGAIN = "Try again in a moment. If it stays, put the relay there by hand.", ASK_MS = 60_000, MOST_MS = 2 * 60 * 60_000;
+const AGAIN = "Try again in a moment. If it stays, use a Cloudflare token.", ASK_MS = 60_000, MOST_MS = 2 * 60 * 60_000;
 const { AbortSignal: Signal } = globalThis as unknown as { AbortSignal: { timeout(ms: number): AbortSignal } };
 
 /** Only a page of Cloudflare's is opened for the person. */
@@ -21,13 +21,13 @@ export async function temporaryAccount(o: { base?: string; signal?: AbortSignal;
     let r: Response;
     try { r = await fetch(`${o.base ?? cloudflareBase()}/provisioning/previews${path}`, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", "user-agent": "paseo-by-voice" }, body: JSON.stringify(body), signal: Signal.timeout(ASK_MS) }); } catch { throw new CloudflareError("Cloudflare can't be reached.", "Try again in a moment."); }
     const said = await r.json().catch(() => null) as { success?: boolean; result?: unknown } | null;
-    if (r.status === 429) throw new CloudflareError("Cloudflare doesn't make another account from here right now.", "Try again in an hour, or put the relay there by hand.");
+    if (r.status === 429) throw new CloudflareError("Cloudflare doesn't make another account from here right now.", "Try again in an hour, or use a Cloudflare token.");
     // Its own words aren't shown: what was sent and what came back could be in them.
     if (!r.ok || said?.success !== true) throw new CloudflareError(`Cloudflare didn't make an account (${r.status}).`, AGAIN);
     return said.result;
   };
   const p = await post("/challenge", {});
-  if (!isPuzzle(p) || typeof (p as any).challengeToken !== "string") throw new CloudflareError("Cloudflare asked for something this version doesn't know.", "Update this plugin, or put the relay there by hand.");
+  if (!isPuzzle(p) || typeof (p as any).challengeToken !== "string") throw new CloudflareError("Cloudflare asked for something this version doesn't know.", "Update this plugin, or use a Cloudflare token.");
   let checkpoints: string;
   try { checkpoints = await solve(p, o.signal); } catch { throw new CloudflareError("This computer couldn't solve Cloudflare's puzzle.", AGAIN); }
   const { account, claim } = (await post("", { termsOfService: TERMS, privacyPolicy: PRIVACY, acceptTermsOfService: "yes", challengeToken: (p as any).challengeToken, solution: { checkpoints } }) ?? {}) as { account?: any; claim?: any };

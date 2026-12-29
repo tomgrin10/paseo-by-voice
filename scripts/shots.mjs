@@ -155,7 +155,7 @@ try {
   check("after a reload the app still gets in, without a new sign-in", (await gpt.rpc("tools/list")).status === 200);
   // Away.
   await shot("22-remove", ["voice-remove"], async (_p, id) => { await id("voice-remove-ask").click(); await id("voice-tick-apps").click(); });
-  await cli("archive", chat).catch(e => console.log("archive:", String(e.stderr ?? e).slice(0, 200)));
+  await cli("archive", chat, "--force").catch(e => console.log("archive:", String(e.stderr ?? e).slice(0, 200)));
   await until("it isn't there", async () => !(await view()).chat?.there); const nobody = await gpt.tell("What needs me today?"); check("an archived chat: not delivered", /^NOT delivered/.test(nobody), nobody);
   await shot("23-chat-archived", ["voice-who"]);
   await cli("plugin", "disable", "voice"); await sleep(1_000); const off = await gpt.tell("What needs me today?"); check("the plugin is off: not delivered, and nothing is kept", /NOT delivered/.test(off), off);

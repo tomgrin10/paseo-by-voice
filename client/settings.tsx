@@ -82,7 +82,7 @@ function Address(p: Page) {
   if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} /> : null}<Busy kit={kit} words="It's there. Waiting until it answers, which takes a minute or two." /></>;
   if (a.state === "keep") return <>
     <Text style={t.body}>Now make it yours. Cloudflare's page opens: sign in or make a free account there, and press Claim.</Text>
-    <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /><Btn p={p} id="kept" title="I kept it" onPress={() => act({ do: "kept", yes: true }, "kept")} /></View>
+    <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /><Btn p={p} id="kept" title="I pressed Claim" onPress={() => act({ do: "kept", yes: true }, "kept")} /></View>
     <Text style={t.meta}>{`${left}, then Cloudflare deletes it. Whoever opens that page can take it, so don't send it to anybody.`}</Text>
   </>;
   if (hand) return <>
@@ -96,7 +96,7 @@ function Address(p: Page) {
   return <>
     {trouble}
     <View style={row}><Btn p={p} id="make" title="Set it up" kind="primary" onPress={() => act({ do: "make" })} /><Btn p={p} id="hand" title="Use a Cloudflare token" kind="ghost" onPress={() => setHand(true)} /></View>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4 }}><Text style={t.meta}>It's free. By pressing Set it up you accept Cloudflare's</Text><Link kit={kit} title="terms" url={TERMS} /><Text style={t.meta}>and</Text><Link kit={kit} title="privacy policy" url={PRIVACY} /><Text style={t.meta}>.</Text></View>
+    <Text style={t.meta}>It's free. By pressing Set it up you accept Cloudflare's <Link kit={kit} title="terms" url={TERMS} /> and <Link kit={kit} title="privacy policy" url={PRIVACY} />.</Text>
   </>;
 }
 function LineState({ kit, v, act, ...rest }: Page) {
@@ -147,7 +147,7 @@ function Connected(p: Page) {
   const { kit, v, act, go } = p, { t, theme: { colors: c } } = kit, on = new Set(v.connections.map(x => x.app)), other = (["ChatGPT", "Claude"] as const).find(a => !on.has(a)), ok = v.line === "connected";
   return <Card kit={kit} testID="voice-connected">
     <Ended {...p} />
-    {v.connections.map((x, n) => <View key={x.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, ...(n ? { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12 } : {}) }}>
+    {v.connections.map((x, n) => <View key={x.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, ...(n || v.ended ? { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12 } : {}) }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ok ? c.statusSuccess : c.foregroundMuted }} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{x.app}</Text><Text style={t.meta}>{`Connected ${dayOf(x.at)}. Last used ${dayOf(x.used)}.`}</Text></View>
       <Btn p={p} id={`off-${x.id}`} title="Disconnect" onPress={() => act({ do: "disconnect", id: x.id }, `off-${x.id}`)} />
@@ -157,7 +157,7 @@ function Connected(p: Page) {
       <Text style={t.body}>Say: <Text style={{ fontWeight: "600" }}>“Ask Paseo what needs me today.”</Text></Text>
       <Text style={t.meta}>In a new conversation it asks once on the screen before it sends. Allow it for that conversation before you drive.</Text>
     </View>
-    {v.connect ? v.connect.waiting ? <SayIt {...p} /> : <AddIt {...p} /> : other ? <View style={row}><Btn p={p} id={other} title={`Connect ${other} too`} icon="ExternalLink" disabled={!ok} onPress={() => go(other)} /></View> : null}
+    {v.connect ? <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 10 }}><Text style={t.label}>{`Connect ${v.connect.app}`}</Text>{v.connect.waiting ? <SayIt {...p} /> : <AddIt {...p} />}</View> : other ? <View style={row}><Btn p={p} id={other} title={`Connect ${other} too`} icon="ExternalLink" disabled={!ok} onPress={() => go(other)} /></View> : null}
   </Card>;
 }
 /** Not done before the apps forgot the address: at Cloudflare somebody else could get the same name later. */
