@@ -2,6 +2,6 @@
   "id": "voice",
   "name": "Paseo by voice",
   "icon": "assets/icon.png",
-  "description": "Talk with one of your agents in the ChatGPT or Claude app, also in the car.",
+  "description": "Talk with one of your agents in the ChatGPT or Claude app.",
   "requirements": { "paseo": ">=0.23.0" }
 }
