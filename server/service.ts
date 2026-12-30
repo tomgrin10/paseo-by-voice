@@ -32,7 +32,7 @@ export class Service {
     this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
-      ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => this.talk.sent(id, ok), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
+      ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => this.talk.sent(id, ok), broke: () => this.talk.broke(), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
   }
   private get signIn(): SignIn { return this.signIn_!; }
   private get reads(): View["reads"] { return this.settings.reads ?? { all: false, out: [] }; }

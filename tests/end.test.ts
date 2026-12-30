@@ -254,6 +254,8 @@ test("spoken words count like typed ones only once a person said so, and only wh
   await s.act({ do: "counts", on: true }); await said("Merge the fifth one"); assert.equal(await ask(), true);
   // With a yes comes what the app was given before it, over the real line, and only ids and times.
   const got = () => s.vouches({ agent: "assistant", message: last().id, text: last().text }), fifth = chat.x.all.get("assistant")!.at(-1)!; await said("Yes, do it"); const v = await got(); assert.ok(v.counts && v.heard); assert.ok(v.heard.at <= Date.now()); assert.deepEqual({ ...v.heard, at: 0 }, { at: 0, answers: [{ turn: fifth.id, rows: fifth.rows, whole: true }], other: false });
+  // The line broke: the relay may have told the app something by itself.
+  sockets.at(-1)!.close(); await until("the line is back", async () => (await first.rpc("ping")).body?.result && (await s.view()).line === "connected"); await said("Yes, really"); const w = await got(); assert.ok(w.counts); assert.equal(w.heard, null);
   // The app is told that words can lead to something final, as long as they can.
   const hints = async () => (({ destructiveHint, openWorldHint }) => [destructiveHint, openWorldHint])((await first.rpc("tools/list")).body.result.tools.find((t: { name: string }) => t.name === "tell_paseo").annotations); assert.deepEqual(await hints(), [true, true]);
   // What a full disk can't keep is said: it would be on again after a restart.

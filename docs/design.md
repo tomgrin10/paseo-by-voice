@@ -29,11 +29,12 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 
     heard: null | { at, answers: [{ turn, rows: [{ message, written }], whole }], other }
 
-- **We know what the app got, not what it said aloud.** The app may shorten it, leave out a part or say nothing at all.
-- `answers` are those of the asked agent: the turn, and every row of the chat the answer is made of, with the time Paseo had for it when we read it. `whole` is false when it was cut, or when links, code, a table, an id or something in `<…>` was left out. Of a link with words the app gets the words, and that is whole.
+- **It says what the app was given, not what it said aloud.** The app may shorten it, leave out a part or say nothing at all.
+- `answers` are those of the asked agent: the turn, and every row of the chat the answer is made of, with the time Paseo had for it when we read it. `whole` is false when it was cut or something was left out: links, code, a table, an id, something in `<…>`, struck-out text, the numbers of a list, letters nobody sees. Of a link with words the app gets the words, and that is whole, unless the address has a number that the words don't have.
 - `other`: there was something else in it too: what all agents do (`whats_going_on`, `how_is`), an answer that is only in Paseo, a question that is answered in Paseo, an error, or another chat's answer.
-- `at` is when the relay confirmed it. Only the last reply is told. A reply that only says how far it is ("passed on", "still working", "nothing is waiting") brings nothing and changes nothing. What came within ten seconds before is of the same go, because the app says both at once.
-- Null: nothing was given in the ten minutes before, or it isn't known: after a restart, after another chat was chosen, or when a reply was on its way or got lost. Missing: a version before 0.1.0-beta.6.
+- **Everything since the person spoke last belongs together**, because a "yes" can be about any of it. While the app may read all agents, the person can ask it something without us knowing, so there a pause of a minute ends it too. `at` is when the relay confirmed the last of it. A reply that only says how far it is ("passed on", "still working", "nothing is waiting") brings nothing and changes nothing.
+- Null: nothing was given in the ten minutes before, or it isn't known: after a restart, after another chat was chosen, when a reply was on its way or got lost, when the line broke, and for words that were said a second time because Paseo hadn't taken them. Missing: a version before 0.1.0-beta.6.
+- **Known limits.** The relay says that it passed an answer on, but not whether the app still listened: one that had given up never got it. How long ChatGPT and Claude wait wasn't measured. When the relay itself turns a request away because there were too many, we don't hear of it. And one connection can have several conversations, on the phone and on the computer: what was given in one can be taken for the other within the ten minutes.
 - Only ids and times, in `spoken.json` with the message and gone with it.
 
 **The app is told the truth about it.** With the switch on, `tell_paseo` says that it can destroy something and reach others (`destructiveHint`, `openWorldHint`), because the app decides by that when to ask the person. It learns that when it reads the list of tools anew.

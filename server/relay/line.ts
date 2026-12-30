@@ -9,6 +9,8 @@ export type LineOptions = {
   ask: (asked: Asked, id: number) => Promise<Answer>;
   /** The relay said that it passed the answer on, or it didn't. */
   sent: (id: number, ok: boolean) => void;
+  /** The relay may have answered the app by itself: the line is gone, or a request came too late. */
+  broke?: () => void;
   /** What the relay has to know anew after each connection. */
   keys: () => string[]; until: () => number;
   onState?: (s: LineState) => void; /** The clock on the wall: it goes on while the computer sleeps. */ now?: () => number;
@@ -59,7 +61,7 @@ export class Line {
 
   private async go(): Promise<void> {
     while (this.running) {
-      const ended = await this.session(); for (const said of [...this.out.values()]) said(false);
+      const ended = await this.session(); for (const said of [...this.out.values()]) said(false); this.o.broke?.();
       this.ready = false; this.socket = null; this.said = { keys: "", until: -1 }; this.heard = -1;
       if (!this.running) break;
       if (ended === "replaced" || ended === "refused" || ended === "old") {
@@ -106,7 +108,7 @@ export class Line {
         if (m.t === "ring" && Number.isSafeInteger(m.id)) { for (const [id, at] of here) if (now() - at > LATE_MS) here.delete(id); here.set(m.id, now()); return this.send({ t: "here", id: m.id }); }
         if (m.t === "ask" && Number.isSafeInteger(m.id)) {
           const at = here.get(m.id); here.delete(m.id);
-          if (at === undefined || now() - at > LATE_MS) return this.send({ t: "late", id: m.id });
+          if (at === undefined || now() - at > LATE_MS) { this.o.broke?.(); return this.send({ t: "late", id: m.id }); }
           const run: Promise<void> = this.answer(m.id, m.asked, socket).finally(() => this.asked.delete(run)); this.asked.add(run);
         }
       };

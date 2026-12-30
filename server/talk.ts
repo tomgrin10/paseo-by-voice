@@ -39,7 +39,7 @@ const TIMES = 100;
 export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** The person's spoken words count like typed ones. */ counts?: () => boolean; /** Called before one that counts is sent. */ onCounts?: (m: { id: string; agent: string; connection: string; text: string; heard: Heard | null }) => Promise<void>; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true };
 
-export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 8_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000, /** A call that comes so soon after a reply is of the same go: the app says both at once. */ ONE_GO_MS = 10_000;
+export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 8_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000, /** So long the app may still be saying a reply. */ PAUSE_MS = 60_000, /** The relay answers by itself after 50 seconds. */ RELAY_WAITS_MS = 45_000;
 const MAX_ANSWERS = 8;
 /** So often `hear_from_paseo` is asked for by us for one thing said: about four minutes. */
 const ASKS = 6;
@@ -84,7 +84,9 @@ export class Talk {
   /** What each connection heard last, should the answer have got lost on the way. */
   private readonly last = new Map<string, { text: string; at: number }>();
   /** What each connection was given last, as the relay confirmed it. Only ids and times. */
-  private readonly given = new Map<string, Given & { at: number }>();
+  private readonly given = new Map<string, Given & { at: number; /** A reply got lost, so what was last isn't known. */ unknown?: true }>();
+  /** When each connection brought new words of the person last. */
+  private readonly spoke = new Map<string, number>();
   constructor(o: TalkOptions) { this.o = o; this.now = o.now ?? Date.now; }
 
   private load(): Promise<void> { return this.loaded ??= readJson<{ version: 1; said: Said[] }>(this.o.file).then(k => { this.said = (k?.said ?? []).filter(s => this.now() - s.at < KEEP_MS); }, e => { this.o.log?.(`what waits couldn't be read: ${(e as Error).message}`); }); }
@@ -97,26 +99,32 @@ export class Talk {
   /** Nobody's words or ids: only when. */
   private async timed(tool: Times["tool"], connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> {
     const t: Times = { at: this.now(), tool }; this.clock.set(call, { t, connection });
-    try { const r = await run(); if (r.error || tool === "all" || tool === "one") this.gives(call, { agent: null, answers: [], other: true }); return r; } finally { t.ready = this.now() - t.at; }
+    let r: Reply | null = null;
+    try { return r = await run(); } finally { if (!r || r.error || tool === "all" || tool === "one") this.gives(call, { agent: null, answers: [], other: true }); t.ready = this.now() - t.at; }
   }
   private gives(call: number, g: Given): void { const c = this.clock.get(call); if (c) c.gives = g; }
   /** Null: nothing was given lately, or it isn't sure what was last. */
   private before(connection: string, agent: string | null): Heard | null {
-    const g = this.given.get(connection);
-    // A reply is on its way: the app may have it or not.
-    if (!g || this.now() - g.at >= AGAIN_MS || [...this.clock.values()].some(c => c.connection === connection && c.gives && c.t.ready !== undefined)) return null;
+    const g = this.given.get(connection), now = this.now();
+    // A reply is on its way: the app may have it or not. And whoever waited that long was told something by the relay.
+    if (!g || g.unknown || now - g.at >= AGAIN_MS || [...this.clock.values()].some(c => c.connection === connection && (c.t.ready !== undefined || now - c.t.at > RELAY_WAITS_MS))) return null;
     return g.agent !== null && g.agent !== agent ? { at: g.at, answers: [], other: true } : { at: g.at, answers: g.answers, other: g.other };
   }
-  /** It arrived, or nobody knows: then it isn't known either what the app was given last. */
+  /** It arrived, or nobody knows: then the app may have been told something else instead. */
   private keepGiven(call: number, ok: boolean): void {
-    const c = this.clock.get(call); if (!c?.gives) return;
-    if (!ok) { this.given.delete(c.connection); return; }
-    const g = c.gives, was = this.given.get(c.connection), near = was && c.t.at - was.at < ONE_GO_MS ? was : null;
-    // Words of the person came in between when it is an answer to them. What else was given just before may still be said with it.
-    const old = near && c.t.tool !== "tell" ? near.answers.filter(a => !g.answers.some(b => b.turn === a.turn)) : [], strange = !!near && near.agent !== null && g.agent !== null && near.agent !== g.agent;
-    const answers = [...(strange ? [] : old), ...g.answers];
+    const c = this.clock.get(call); if (!c) return;
+    if (!ok) { this.lose(c.connection); return; }
+    if (!c.gives) return;
+    // Everything since the person spoke last belongs together: the app says it at once, or a "yes" can be about any of it. While the
+    // app looks things up itself, the person speaks without us knowing, so there a pause ends it too.
+    const g = c.gives, was = this.given.get(c.connection), near = was && was.at >= (this.spoke.get(c.connection) ?? 0) && !(this.o.quick?.() && c.t.at - was.at >= PAUSE_MS) ? was : null;
+    const strange = !!near && near.agent !== null && g.agent !== null && near.agent !== g.agent, old = near && !strange ? near.answers.filter(a => !g.answers.some(b => b.turn === a.turn)) : [], answers = [...old, ...g.answers];
     this.given.set(c.connection, { agent: g.agent ?? (old.length ? near!.agent : null), at: this.now(), answers: answers.slice(-MAX_ANSWERS), other: g.other || !!near?.other || strange || answers.length > MAX_ANSWERS });
   }
+  /** What the app has isn't known until the person said something and it was given something after that. */
+  private lose(connection: string): void { this.given.set(connection, { agent: null, at: this.now(), answers: [], other: true, unknown: true }); }
+  /** The line broke, or a request came too late: the relay answered the app by itself, and doesn't say whom. */
+  broke(): void { for (const c of this.given.keys()) this.lose(c); }
   private keepTimes(call: number, ok: boolean, answers: number): void {
     const c = this.clock.get(call)?.t; if (!c) return;
     this.clock.delete(call); Object.assign(c, { sent: this.now() - c.at, ok, answers });
@@ -156,7 +164,7 @@ export class Talk {
     if (this.said.filter(s => !s.over).length >= (this.o.quick?.() ? WAITING_QUICK : WAITING)) return no(this.o.quick?.() ? SAYS.fullQuick : SAYS.full);
     this.times.push(now);
     const s: Said = { id: randomUUID(), connection, app, agent, /** When the words came: what a "yes" can be about stood there before that. */ at: began }, l: Live = { key: sameWords(clean), open: true, asked: 0, before };
-    this.said.push(s); this.live.set(s.id, l); this.calls.set(call, { told: [], sent: s.id, connection });
+    this.said.push(s); this.live.set(s.id, l); this.spoke.set(connection, began); this.calls.set(call, { told: [], sent: s.id, connection });
     await this.save();
     // While that was written the person may have ended it, or the computer may have slept. Then it isn't sent.
     const ended = !this.said.includes(s) || this.o.chosen() !== agent;
@@ -170,6 +178,8 @@ export class Talk {
     const l = this.live.get(s.id)!;
     if (l.missed) {
       // Maybe it never got there. Only if the chat surely doesn't have it, it goes out once more, under the same id.
+      // The app was told since that nobody knows, and maybe more: it isn't sure any longer what these words are about.
+      l.before = null;
       const there = await this.o.chats.turns(s.agent).then(all => all.some(t => t.prompts.includes(s.id)), () => null);
       if (there === null || !there && !await this.give(s, clean)) return { text: SAYS.unsure, error: true };
       delete l.missed; if (s.over === "lost") delete s.over;
@@ -308,7 +318,7 @@ export class Talk {
     await this.load();
     const gone = this.said.filter(s => connection === null || s.connection === connection);
     this.said = this.said.filter(s => !gone.includes(s)); for (const s of gone) this.live.delete(s.id);
-    if (connection === null) { this.last.clear(); this.given.clear(); } else { this.last.delete(connection); this.given.delete(connection); }
+    if (connection === null) for (const m of [this.last, this.given, this.spoke]) m.clear(); else for (const m of [this.last, this.given, this.spoke]) m.delete(connection);
     if (gone.length) await this.save();
     this.ring();
   }
