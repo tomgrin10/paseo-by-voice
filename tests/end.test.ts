@@ -257,7 +257,9 @@ test("spoken words count like typed ones only once a person said so, and only wh
   // What a full disk can't keep is said: it would be on again after a restart.
   const full = async (a: Act) => { await chmod(folder, 0o500); try { await assert.rejects(s.act(a), /couldn't be saved/); } finally { await chmod(folder, 0o700); } };
   await full({ do: "counts", on: false }); assert.equal((await s.view()).counts, false); assert.deepEqual(await hints(), [false, false]); await s.act({ do: "counts", on: false });
-  await full({ do: "counts", on: true }); assert.equal((await s.view()).counts, false, "and on isn't on before it is saved"); await full({ do: "reads", all: false });
+  await full({ do: "counts", on: true }); assert.equal((await s.view()).counts, false, "and on isn't on before it is saved"); assert.match(await readFile(file, "utf8"), /"counts":false/); await full({ do: "reads", all: false });
+  // Something else is behind: "still off" is so after a restart too.
+  (s as unknown as { unsaved: Set<string> }).unsaved.add("another.json"); await assert.rejects(s.act({ do: "counts", on: true }), /still off/); assert.match(await readFile(file, "utf8"), /"counts":false/); (s as unknown as { unsaved: Set<string> }).unsaved.delete("another.json");
   await s.act({ do: "counts", on: true });
 });
 test("another chat, or none: what waits is dropped", async () => {

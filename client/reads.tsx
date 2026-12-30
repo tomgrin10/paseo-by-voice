@@ -9,7 +9,7 @@ import { Busy, Card, fieldStyle, Link, row, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 
 type Props = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void };
-const REFRESH = "https://help.openai.com/en/articles/12584461-developer-mode-for-apps-in-chatgpt";
+export const REFRESH = "https://help.openai.com/en/articles/12584461-developer-mode-for-apps-in-chatgpt";
 /** As many fit without scrolling: more than that, and there is a box to find one. */
 const FEW = 8;
 /** Whether the app reads about all agents itself. What that sends out is said before it is on, and projects can be left out before too. */

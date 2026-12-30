@@ -21,9 +21,10 @@ export class Vouch {
 
   /** Goes up with every switching off, so a message that was on its way meanwhile doesn't count. */
   private era = 0;
+  /** The last state isn't on disk: what was forgotten here is still there. */ private behind = false;
   /** False: it isn't on disk. */
   private save(k: Kept): Promise<boolean> {
-    const text = JSON.stringify(k), done = this.saving.then(() => writeFileAtomic(this.file, text)).then(() => true, e => { this.log?.(`what was spoken couldn't be noted: ${(e as Error).name}`); return false; });
+    const text = JSON.stringify(k), done = this.saving.then(() => writeFileAtomic(this.file, text)).then(() => { this.behind = false; return true; }, e => { this.behind = true; this.log?.(`what was spoken couldn't be noted: ${(e as Error).name}`); return false; });
     this.saving = done.then(() => undefined); return done;
   }
 
@@ -45,7 +46,7 @@ export class Vouch {
   /** What was said until now counts no more. False: that isn't on disk, so it would be there again after a restart. */
   async forget(): Promise<boolean> {
     this.era++;
-    const k = await this.load(), had = k.sent.length > 0; k.sent = [];
+    const k = await this.load(), had = k.sent.length > 0 || this.behind; k.sent = [];
     const ok = !had || await this.save(k);
     this.era++; k.sent = []; return ok;
   }

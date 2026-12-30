@@ -39,8 +39,9 @@ export class Service {
   private get counts(): boolean { return this.settings.counts === true; }
   private write(name: string, data: unknown): Promise<void> {
     const text = JSON.stringify(data);
-    return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).then(() => { this.unsaved.delete(name); }).catch(e => { this.unsaved.add(name); this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
+    return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).then(() => { this.unsaved.delete(name); if (name === "settings.json") this.onDisk = (JSON.parse(text) as Settings).counts === true; }).catch(e => { this.unsaved.add(name); this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
   }
+  /** The file says that spoken words count. */ private onDisk = false;
   /** Files whose last state isn't on disk. */ private readonly unsaved = new Set<string>();
   /** What the person switched off or removed mustn't come back by itself after a restart without a word. */
   private async kept(what: string): Promise<void> {
@@ -52,7 +53,7 @@ export class Service {
   start(): Promise<void> {
     return this.started ??= (async () => {
       const kept = await readJson<Settings>(join(this.o.directory, "settings.json"));
-      if (kept) this.settings = { ...this.settings, ...kept };
+      if (kept) { this.settings = { ...this.settings, ...kept }; this.onDisk = kept.counts === true; }
       // A damaged file signs everybody out: better than letting in whoever it can't tell.
       const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
@@ -113,9 +114,21 @@ export class Service {
       await this.write("settings.json", this.settings); await this.kept("It's changed for now.");
     } else if (a.do === "counts") {
       // What was said before it was switched off counts no more, also when it is switched on again.
-      this.settings.counts = a.on; if (!a.on && !await this.vouch.forget()) this.unsaved.add("spoken.json"); else this.unsaved.delete("spoken.json"); await this.write("settings.json", this.settings);
-      if (a.on && this.unsaved.size) { this.settings.counts = false; throw new Error("It's still off: this couldn't be saved. Is the disk of that computer full?"); }
-      await this.kept("It's off for now.");
+      const forget = async () => { if (await this.vouch.forget()) this.unsaved.delete("spoken.json"); else this.unsaved.add("spoken.json"); };
+      if (!a.on) { this.settings.counts = false; await forget(); await this.write("settings.json", this.settings); await this.kept("It's off for now."); }
+      else if (!this.counts) {
+        // Nothing may be behind on disk, or what was switched off or disconnected before would come back with it. It is on only once it is saved.
+        if (this.unsaved.has("spoken.json")) await forget();
+        if (this.unsaved.has("connections.json")) this.signIn.flush();
+        await this.writing; const others = [...this.unsaved].some(n => n !== "settings.json");
+        if (!others) await this.write("settings.json", { ...this.settings, counts: true });
+        if (others || this.unsaved.size) {
+          this.settings.counts = false; await this.write("settings.json", this.settings);
+          if (this.onDisk) await this.kept("It's off for now.");
+          throw new Error("It's still off: this couldn't be saved. Is the disk of that computer full?");
+        }
+        this.settings.counts = true;
+      }
     } else if (a.do === "make") await this.address.makeQuick();
     else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account, a.naming);
     else if (a.do === "make-leave") this.address.leave();

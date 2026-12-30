@@ -9,7 +9,7 @@ import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
 import { Busy, Card, codeText, Dot, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
-import { Reads } from "./reads";
+import { Reads, REFRESH } from "./reads";
 import { OwnAccount } from "./where";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
@@ -61,7 +61,7 @@ export const Btn = ({ p: { kit, doing }, id, title, onPress, kind, icon, disable
 
 /** Whether spoken words are orders like typed ones. Asked once, with both answers alike; until then they aren't. */
 function Counts(p: Page) {
-  const { kit, v: { counts }, act } = p, { t } = kit, say = (on: boolean) => act({ do: "counts", on }, on ? "counts-on" : "counts-off");
+  const { kit, v: { counts, connections }, act } = p, { t } = kit, say = (on: boolean) => act({ do: "counts", on }, on ? "counts-on" : "counts-off");
   const risk = <Text style={t.meta}>ChatGPT and Claude also read what your agents write, and could take an order in there for yours. Your agent is told to watch out for that. But an order that looks like normal work, like a message or a merge, it won't notice.</Text>;
   const yes = "Your agent does it at once, also sending, merging or deleting. If it isn't clear who or what you mean, it asks you one short question.", no = "Your agent gets everything ready, but waits for your press in Paseo before others see it or it can't be undone.";
   if (counts === null) return <View testID="voice-counts-ask" style={{ gap: 10, borderBottomWidth: 1, borderBottomColor: kit.theme.colors.border, paddingBottom: 12 }}>
@@ -75,6 +75,7 @@ function Counts(p: Page) {
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{counts ? "What I say counts like what I type" : "What I say doesn't count like what I type"}</Text><Text style={t.meta}>{counts ? yes : no}</Text></View>
       <Btn p={p} id={counts ? "counts-off" : "counts-on"} title={counts ? "Turn off" : "Turn on"} onPress={() => say(!counts)} />
     </View>{counts ? risk : null}
+    {counts && connections.some(c => c.app === "ChatGPT") ? <Text testID="voice-counts-refresh" style={t.meta}>ChatGPT learns this only after you press Refresh for Paseo there once. It may then ask you more often on the screen. <Link kit={kit} title="How that works" url={REFRESH} /></Text> : null}
   </>;
 }
 function Who(p: Page) {

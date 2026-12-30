@@ -35,7 +35,9 @@ test("a damaged file vouches for nothing, and only the newest are kept", async t
 });
 test("a note that couldn't be written, or was on its way while it was switched off, doesn't count", async t => {
   const folder = await mkdtemp(join(tmpdir(), "voice-vouch-")), v = new Vouch({ file: join(folder, "spoken.json") }), m = { id: "m", agent: "a", connection: "c", text: "Merge it" }, ask = () => v.from({ agent: "a", message: "m", text: "Merge it" }); t.after(() => rm(folder, { recursive: true, force: true }));
-  await chmod(folder, 0o500); await v.note(m); assert.equal(await ask(), null); assert.equal(await v.forget(), true, "there was nothing to forget"); await chmod(folder, 0o700);
+  await chmod(folder, 0o500); await v.note(m); assert.equal(await ask(), null); await chmod(folder, 0o700);
   await v.note({ ...m, id: "x" }); await Promise.all([v.forget(), v.note(m)]); assert.equal(await ask(), null); await Promise.all([v.note(m), v.forget()]); assert.equal(await ask(), null);
   await v.note(m); assert.equal(await ask(), "c"); await chmod(folder, 0o500); assert.equal(await v.forget(), false, "it would be there again after a restart"); assert.equal(await ask(), null); await chmod(folder, 0o700);
+  // Tried once more, as Settings says: then it is really gone.
+  assert.equal(await v.forget(), true); assert.equal(await new Vouch({ file: join(folder, "spoken.json") }).from({ agent: "a", message: "m", text: "Merge it" }), null);
 });
