@@ -24,20 +24,20 @@ test("Hebrew and accents stay as they are", () => {
   assert.equal(readSpoken(prompt("ChatGPT", "¿Qué necesita, café?"))!.words, "¿Qué necesita, café?");
 });
 test("what is read out has nothing in it that nobody can listen to", () => {
-  const { text, more } = heard("## Done\n- See [the page](https://example.com/a/b?c=1) and https://example.com/x\n- Commit `0a1b2c3d4e5f` of **acme/shop**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nlet x = 1;\n```\nThe id is 3f0c2f6e-8f0b-4d0e-9a55-0b8d4a1f2c11.");
-  assert.ok(more);
+  const { text, more, cut } = heard("## Done\n- See [the page](https://example.com/a/b?c=1) and https://example.com/x\n- Commit `0a1b2c3d4e5f` of **acme/shop**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nlet x = 1;\n```\nThe id is 3f0c2f6e-8f0b-4d0e-9a55-0b8d4a1f2c11.");
+  assert.ok(more && !cut, "left out, not cut off");
   assert.doesNotMatch(text, /https?:|[`*|#]|0a1b2c3d4e5f|3f0c2f6e|let x/);
   assert.match(text, /^Done\. See the page and a link\. Commit of acme\/shop\./);
-  assert.deepEqual(heard("Two things. The price page waits for you."), { text: "Two things. The price page waits for you.", more: false });
-  assert.deepEqual(heard("In 2026 it cost 1250000 and the tax was 17%."), { text: "In 2026 it cost 1250000 and the tax was 17%.", more: false });
+  assert.deepEqual(heard("Two things. The price page waits for you."), { text: "Two things. The price page waits for you.", more: false, cut: false });
+  assert.deepEqual(heard("In 2026 it cost 1250000 and the tax was 17%."), { text: "In 2026 it cost 1250000 and the tax was 17%.", more: false, cut: false });
   assert.equal(heard("```\nonly code\n```").text, "");
 });
 test("a strange answer doesn't hold the plugin up", () => {
   for (const x of ["[", "<a", "a", "```", "[x](", "![x](", " ", "\n", "\n |", "- ", "(", "( ", "*", "[x]((a)", "https://a", "\n\t"]) { const began = performance.now(); heard(x.repeat(200_000 / x.length)); assert.ok(performance.now() - began < 1_000, JSON.stringify(x)); }
-  assert.deepEqual(heard(`Done. ${" ".repeat(30_000)}And more.`), { text: "Done.", more: true }); assert.equal(heard("See [the page](https://example.com/a_(b)).").text, "See the page.");
+  assert.deepEqual(heard(`Done. ${" ".repeat(30_000)}And more.`), { text: "Done.", more: true, cut: true }); assert.equal(heard("See [the page](https://example.com/a_(b)).").text, "See the page.");
 });
 test("a long one ends at a whole sentence and says that there is more", () => {
-  const { text, more } = heard("This sentence is here again. ".repeat(60));
-  assert.ok(more && text.length <= MAX_HEARD && text.endsWith("again."));
+  const { text, more, cut } = heard("This sentence is here again. ".repeat(60));
+  assert.ok(more && cut && text.length <= MAX_HEARD && text.endsWith("again."));
   assert.ok(heard("word ".repeat(400)).text.length <= MAX_HEARD + 1);
 });
