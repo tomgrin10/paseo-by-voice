@@ -32,7 +32,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const kit = useKit(theme, layout.compact), toast = useToast(), cache = useQueryClient(), read = useRpc(viewRpc), act = useRpc(actRpc), link = useRpc(linkRpc), [copied, setCopied] = useState<string | null>(null);
   const page = useQuery({ queryKey: KEY, queryFn: () => read({}), staleTime: 0, retry: false, refetchOnWindowFocus: true,
     // Quick only while somebody has to do something elsewhere, and never while nobody looks.
-    refetchInterval: q => { const v = q.state.data; return !v ? 5_000 : v.connect || ["making", "starting", "keep"].includes(v.address.state) || v.address.state === "ready" && v.line !== "connected" ? 1_500 : v.connections.length ? 20_000 : false; } });
+    refetchInterval: q => { const v = q.state.data; return !v ? 5_000 : v.chat?.asking || v.connect || ["making", "starting", "keep"].includes(v.address.state) || v.address.state === "ready" && v.line !== "connected" ? 1_500 : v.connections.length ? 20_000 : false; } });
   const change = useMutation({ mutationFn: async (x: { id: string; act?: Act; to?: App | "keep" | "cloudflare" }) => {
     if (x.act) return act(x.act);
     const { url } = await link({ to: x.to! }); if (!url) throw new Error("That link isn't there any more."); open(url); return read({});

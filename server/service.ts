@@ -18,7 +18,7 @@ export type ServiceOptions = {
   cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; /** How long the relay may take to hear of Connect. */ openMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
 };
 type Settings = { version: 1; chat: string | null; ended: View["ended"]; reads?: View["reads"]; /** Missing: never answered, and that is no. */ counts?: boolean };
-const USED_MS = 5 * 60_000;
+const USED_MS = 5 * 60_000, /** So long the page waits for Paseo's word about the chat. */ PAGE_MS = 400;
 
 export class Service {
   private readonly o: ServiceOptions; private readonly now: () => number;
@@ -84,11 +84,25 @@ export class Service {
     this.row(this.settings.chat, `voice-out-${id}`, { what: why === "code" ? "refused" : why, app, at: this.now() });
   }
 
+  /** What Paseo said last about the chosen chat, and the question that is on its way. */
+  private known: { id: string; there: boolean } | null = null; private about_: { id: string; done: Promise<void> } | null = null;
+  /** Asks about it. False: no answer yet. A busy Paseo takes seconds for a long chat, and nothing else on the page needs it. */
+  private about(id: string): Promise<boolean> {
+    if (this.about_?.id !== id) {
+      const mine = this.about_ = { id, done: this.o.chats.get(id).then(c => { if (this.settings.chat !== id) return; if (c) this.title = c.title; this.known = { id, there: !!c && !c.archived }; }).catch(() => undefined).finally(() => { if (this.about_ === mine) this.about_ = null; }) };
+    }
+    const { done } = this.about_!; let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([done.then(() => true), new Promise<boolean>(r => { timer = setTimeout(() => r(false), PAGE_MS); })]).finally(() => clearTimeout(timer));
+  }
+
   async view(): Promise<View> {
     await this.start();
     const address = await this.address.view(); await this.follow();
     const id = this.settings.chat; let chat: View["chat"] = null;
-    if (id) { const c = await this.o.chats.get(id).catch(() => undefined); if (c) this.title = c.title; chat = { id, title: c?.title ?? this.title ?? "A chat", there: c === undefined || !!c && !c.archived }; }
+    if (id) {
+      const asking = !await this.about(id);
+      chat = { id, title: this.title ?? (asking ? "the chat you chose" : "A chat"), there: this.known?.id !== id || this.known.there, asking };
+    }
     this.line.tell();
     const s = this.signIn.status();
     return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), reads: this.reads, counts: typeof this.settings.counts === "boolean" ? this.settings.counts : null, ended: this.settings.ended };

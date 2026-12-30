@@ -294,3 +294,11 @@ test("somebody who hasn't said the digits yet doesn't stand in the way of going 
   const { a } = await signIn(); assert.equal((await s.view()).connect!.waiting, 1); assert.deepEqual((await s.view()).connections, []);
   const v = await s.act({ do: "kept", yes: false }); assert.deepEqual([v.address.state, v.line, v.connect, v.mcp], ["none", "off", null, null]); assert.notEqual((await a.rpc("tools/list").catch(() => ({ status: 0 }))).status, 200);
 });
+test("the page never waits for Paseo's word about the chat: it shows what is known, and the rest comes later", async t => {
+  const real = chat.chats.get, dir = await mkdtemp(join(tmpdir(), "voice-page-")); let go = () => {}, asked = 0; const held = new Promise<void>(r => { go = r; });
+  await writeFile(join(dir, "settings.json"), JSON.stringify({ version: 1, chat: "assistant", ended: null }));
+  const mine = new Service({ directory: dir, version: "test", chats: { ...chat.chats, get: async id => { asked++; await held; return real(id); } }, paseo: facts.paseo, ask: facts.ask, cloudflare: cf.base, open: openSocket });
+  t.after(async () => { go(); await mine.stop(); await rm(dir, { recursive: true, force: true }); });
+  const began = Date.now(), first = await mine.view(); assert.ok(Date.now() - began < 2_000); assert.deepEqual(first.chat, { id: "assistant", title: "the chat you chose", there: true, asking: true });
+  await mine.view(); assert.equal(asked, 1, "one question at a time"); go(); await until("it knows", async () => (await mine.view()).chat!.title === "Assistant"); assert.equal((await mine.view()).chat!.asking, false);
+});
