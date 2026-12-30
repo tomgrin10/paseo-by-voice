@@ -27,7 +27,7 @@ of every state of the page.
 ## Releases
 
 `v<version>` on a commit of main publishes to npm (`.github/workflows/publish-npm.yml`, the steps are paseo-plugin-kit's): a version with
-`-beta.N` goes to the `beta` tag, a stable one needs `release-notes/<version>.md`.
+`-beta.N` goes to npm's `latest` until the first stable, then to `beta`, a stable one needs `release-notes/<version>.md`.
 
 ## No real identifiers
 
