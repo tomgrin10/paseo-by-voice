@@ -93,10 +93,10 @@ function Who(p: Page) {
 
 /** The three steps, one open at a time. */
 function SetUp(p: Page) {
-  const { kit, v } = p, /** They want to put it into an account they have. */ [hand, setHand] = useState(false), ready = v.address.state === "ready", now = !v.chat ? 0 : !ready ? 1 : v.connect?.waiting ? 3 : 2;
+  const { kit, v } = p, /** They want to put it into an account they have. */ [hand, setHand] = useState(false), ready = v.address.state === "ready", /** One that is gone is no step behind them. */ there = ready && !v.address.gone, now = !v.chat ? 0 : !there ? 1 : v.connect?.waiting ? 3 : 2;
   return <Card kit={kit} testID="voice-setup">
     <Ended {...p} />
-    <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={ready ? "done" : now === 1 ? "now" : "later"}>
+    <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={there ? "done" : now === 1 ? "now" : "later"}>
       {!v.chat ? null : ready ? v.address.gone ? <Gone {...p} onOwn={() => setHand(true)} /> : <><LineState {...p} /><StillClaim {...p} onOwn={() => setHand(true)} /></> : <Address {...p} hand={hand} setHand={setHand} />}
     </Step>
     <Step kit={kit} n={2} title="Add it in ChatGPT or Claude" hint="Do this once on a computer. After that it works in the app on your phone too." state={now === 2 ? "now" : now > 2 ? "done" : "later"}>{now === 2 ? <AddIt {...p} /> : null}</Step>
