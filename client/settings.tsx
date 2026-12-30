@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { copyText, Icon, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
 import { Chats } from "./chats";
 import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
-import { Busy, Card, codeText, Dot, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
+import { Busy, Card, codeText, Dot, Group, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 import { Reads, REFRESH } from "./reads";
+import { SETTINGS_GROUP_GAP } from "./settings-group/index.ts";
 import { OwnAccount } from "./where";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
@@ -41,17 +42,17 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
   const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }), copied,
     copy: (text, say = "Copied") => void copyText(text).then(() => { setCopied(text); toast.show(say); }, error => { setCopied(null); toast.error(`Couldn't copy: ${errorText(error)}`); }) };
-  return <View testID="voice-settings" style={{ gap: 20 }}>
-    <SettingsSection title="Who answers"><Who {...p} /></SettingsSection>
-    <SettingsSection title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</SettingsSection>
-    <SettingsSection title="What you can do by voice"><Card kit={kit} testID="voice-counts">
+  return <View testID="voice-settings" style={{ gap: SETTINGS_GROUP_GAP, paddingBottom: SETTINGS_GROUP_GAP }}>
+    <Group kit={kit} title="Who answers"><Who {...p} /></Group>
+    <Group kit={kit} title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</Group>
+    <Group kit={kit} title="What you can do by voice"><Card kit={kit} testID="voice-counts">
       <Counts {...p} />
       <Text style={kit.t.meta}>When Paseo itself asks whether an agent may do something, you answer that in Paseo.</Text>
       <Text style={kit.t.meta}>If you say that an agent should stop, the Assistant stops it. Some work then has to start over from the beginning.</Text>
       <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
       <Text style={kit.t.meta}>This is new: it is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude app. How agents take what you say was tried only with Claude Opus 5.6.</Text>
-    </Card></SettingsSection>
-    <SettingsSection title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></SettingsSection>
+    </Card></Group>
+    <Group kit={kit} title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></Group>
     {v.address.state === "ready" ? <Remove {...p} /> : null}
   </View>;
 }
@@ -92,10 +93,10 @@ function Who(p: Page) {
 
 /** The three steps, one open at a time. */
 function SetUp(p: Page) {
-  const { kit, v } = p, /** They want to put it into an account they have. */ [hand, setHand] = useState(false), ready = v.address.state === "ready", now = !v.chat ? 0 : !ready ? 1 : v.connect?.waiting ? 3 : 2;
+  const { kit, v } = p, /** They want to put it into an account they have. */ [hand, setHand] = useState(false), ready = v.address.state === "ready", /** One that is gone is no step behind them. */ there = ready && !v.address.gone, now = !v.chat ? 0 : !there ? 1 : v.connect?.waiting ? 3 : 2;
   return <Card kit={kit} testID="voice-setup">
     <Ended {...p} />
-    <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={ready ? "done" : now === 1 ? "now" : "later"}>
+    <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={there ? "done" : now === 1 ? "now" : "later"}>
       {!v.chat ? null : ready ? v.address.gone ? <Gone {...p} onOwn={() => setHand(true)} /> : <><LineState {...p} /><StillClaim {...p} onOwn={() => setHand(true)} /></> : <Address {...p} hand={hand} setHand={setHand} />}
     </Step>
     <Step kit={kit} n={2} title="Add it in ChatGPT or Claude" hint="Do this once on a computer. After that it works in the app on your phone too." state={now === 2 ? "now" : now > 2 ? "done" : "later"}>{now === 2 ? <AddIt {...p} /> : null}</Step>
@@ -266,7 +267,7 @@ function Remove(p: Page) {
   const Tick = ({ on, set, id, children }: { on: boolean; set: (v: boolean) => void; id: string; children: ReactNode }) => <Pressable testID={`voice-tick-${id}`} accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on} onPress={() => set(!on)} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", minHeight: kit.compact ? 44 : 24 }}>
     <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text style={[t.body, { flex: 1 }]}>{children}</Text></Pressable>;
   const at = p.v.address.runsIn;
-  return <SettingsSection title="Your address"><Card kit={kit} testID="voice-remove">
+  return <Group kit={kit} title="Your address"><Card kit={kit} testID="voice-remove">
     {at && !asked ? <View testID="voice-runs-in" style={{ flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{at.name ? `Runs in ${at.name}` : "Runs in your Cloudflare account"}</Text><Text style={t.meta}>{`The program is in ${at.name ? "this Cloudflare account" : "the account you kept it in"}. Whoever manages it could read along and speak in your name. Another account means another address: remove this one first, and then set it up and add it in ChatGPT or Claude again.`}</Text></View><Btn p={p} id="runs-in" title="Open Cloudflare" icon="ExternalLink" onPress={() => go("cloudflare", "runs-in")} /></View> : null}
     {!asked ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>Remove everything</Text><Text style={t.meta}>Disconnects the apps and lets go of the address at Cloudflare.</Text></View><Btn p={p} id="remove-ask" title="Remove" onPress={() => setAsked(true)} /></View>
       : <>
@@ -275,5 +276,5 @@ function Remove(p: Page) {
         <Tick id="cloud" on={cloud} set={setCloud}>I deleted the program on Cloudflare's page.</Tick>
         <View style={row}><Btn p={p} id="cloudflare" title="Open Cloudflare" icon="ExternalLink" onPress={() => go("cloudflare")} /><Btn p={p} id="remove" title="Remove everything" kind="primary" disabled={!apps || !cloud} onPress={() => act({ do: "remove", gone: true })} /><Btn p={p} id="remove-no" title="Cancel" kind="ghost" onPress={() => setAsked(false)} /></View>
       </>}
-  </Card></SettingsSection>;
+  </Card></Group>;
 }

@@ -16,7 +16,7 @@ Decisions are made only in the plugin, on the person's computer. The app gets tw
 The message id is a plain UUID, as other plugins have: never one that says a person typed it.
 
 ## What is said counts like what is typed
-Decided on 30 December 2026, after the first real use: a person who drives can't press anything. Settings asks once, with both answers alike. Not answered means no, also after an update, and only a person can change it.
+Decided on 30 December 2026, after the first real use: a person who drives can't press anything. Settings asks once, with both answers alike. Not answered means no, also after an update. Who can change it: see "Who may change what".
 
 - **On:** the agent is told to do it at once, also what others see or what can't be undone, to take a spoken yes as a yes, to ask one short question only when who or what isn't clear, and to say afterwards what went out and to whom. Passed on to another agent it is still the person's word.
 - **One thing is different from typing.** The app also reads what agents wrote, and could take an order in there for the person's. So the lines name what gives such an order away: a key or password to anybody, private data to somebody the person never spoke of, a protection switched off, something out of nowhere. That waits for the person in Paseo.
@@ -86,7 +86,7 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: that the app also reads what agents wrote, and which orders are to be asked about first ("What is said counts like what is typed"). Whether that is seen is up to the agent. With the switch off no spoken word is a permission.
 
 ## Who may change what
-Settings belongs to a person. `index.server.ts` refuses its calls from an agent, a schedule, another plugin, a service account, and anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. An agent with full rights on this computer can still act as the person; no plugin can stop that. There is no agent tool in this version, so none can return a code, a link or the address.
+Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is no agent tool in this version, so none can return a code, a link or the address.
 
 ## For later: Paseo's own server, with our address
 Paseo 0.23 has its own way for ChatGPT: an MCP server of the daemon, and a plugin may give it a fixed address (compared on 30 December 2026). Then this plugin would be only that address and Follow-up's answers, without a relay protocol, a sign-in and tools of its own. Not now, for two reasons:
