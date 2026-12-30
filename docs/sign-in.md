@@ -9,7 +9,7 @@ Only the two apps' exact return addresses; PKCE with S256; a page answers only t
 - **Allow isn't enough.** A new connection reaches nothing until it says the six digits that Settings shows: five tries, ten minutes, then it is deleted. It proves whose app it is, which no page in a browser can. The one that says them ends Connect, and the others that wait are dropped.
 - **Outside of Connect** nobody can register or open a sign-in page.
 - **A page that Settings didn't open** asks for a number of eight digits that only Settings shows, with 20 wrong tries over all pages. It is another number than the six digits, so trying it out on pages tells nothing about them.
-- **A renewal may be asked for again** within a minute, up to three times, as long as no key made from it was used: the answer may have got lost. Any other second use ends the connection, and Settings says so.
+- **A renewal may be asked for again** within a minute, up to three times, as long as no key made from it was used: the answer may have got lost. Any other second use ends the connection, and Settings says so. So does a renewal with the keys of an answer that wasn't the one in use: then two have keys.
 - `resource` has to be our own address, also when a key is asked for. Unknown scopes are dropped.
 - Forms need `Sec-Fetch-Site: same-origin`. A cookie name that comes twice is refused.
 - A new address signs everybody out.

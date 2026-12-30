@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { readJson, writeFileAtomic } from "../files-atomic.ts";
 import { makeKey, proof, PROTOCOL, publicKey, random, sign, verify, type FromComputer, type FromRelay, type Jwk } from "../../shared/wire.ts";
 import { CloudflareError, CURRENT, isOlder, place, relayFront, takeDown, type Account, type Placed } from "./cloudflare-api.ts";
-import type { Place, SocketLike } from "./line.ts";
+import type { LineState, Place, SocketLike } from "./line.ts";
 import { whyNot } from "./reach.ts";
 import { temporaryAccount } from "./temporary.ts";
 
@@ -23,7 +23,7 @@ export type PlaceView = { state: "none" | "making" | "starting" | "keep" | "read
 const LOOK_MS = 3_000, HELLO_MS = 8_000, LATE_MS = 4 * 60_000, WHY_MS = 30_000, GONE_MS = 60_000;
 
 export class Address {
-  private readonly o: { directory: string; base?: string; open?: (url: string) => SocketLike; now?: () => number; why?: typeof whyNot; goneMs?: number; /** The line is up, which is the same proof. A second one would take its place. */ connected?: () => boolean };
+  private readonly o: { directory: string; base?: string; open?: (url: string) => SocketLike; now?: () => number; why?: typeof whyNot; goneMs?: number; /** The line, once there is one: a second one would take its place. `since`: how long it is in that state. */ line?: () => { state: LineState; since: number; anew(): void } | null };
   private readonly path: string; private readonly now: () => number; private file: File | null | undefined;
   private making: Promise<void> | null = null; private trouble: Trouble | null = null; private stopping: AbortController | null = null; private asked = 0; private late: PlaceView["late"] = null;
   private looked = 0; private looking: Promise<void> | null = null; /** Counts how often the waiting began. */ private began = 0; private missing: number | null = null;
@@ -53,11 +53,17 @@ export class Address {
   /** Nobody waits for it: the next look has it. */
   private look(f: File): void {
     this.looked = Date.now(); const at = this.began;
-    this.looking = (this.o.connected?.() ? Promise.resolve(true) : this.isMine(f)).then(async yes => {
-      if (at !== this.began) return;
+    const line = this.o.line?.();
+    this.looking = (line ? Promise.resolve(this.byLine(line, f.unproven ?? 0)) : this.isMine(f)).then(async yes => {
+      if (at !== this.began || yes === null) return;
       if (yes) { this.missing = null; await this.change(f => { if (at !== this.began) return f; const { unproven, ...rest } = f; return { ...rest, up: true, ...(unproven && unproven > this.now() ? { unproven } : {}) }; }); }
       else this.missing ??= Date.now();
     }).catch(() => undefined).finally(() => { this.looking = null; });
+  }
+  /** Up since after the hour is the proof. From before it says nothing, so it connects anew. Null: can't be told from this. */
+  private byLine({ state, since, anew }: { state: LineState; since: number; anew(): void }, hour: number): boolean | null {
+    if (state === "connected") { if (since >= hour) return true; anew(); return null; }
+    return state === "connecting" || state === "refused" ? false : null;
   }
   private ask(host: string): void { this.asked = Date.now(); void (this.o.why ?? whyNot)(relayFront(host, this.o.base)).then(late => { if (this.file?.host === host) this.late = late; }, () => undefined); }
 

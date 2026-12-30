@@ -59,6 +59,8 @@ export type FromComputer =
   | { t: "open"; until: number }
   /** To a ring: it is awake, so the request may come. */
   | { t: "here"; id: number }
+  /** The request came too long after "here", so it wasn't carried out. */
+  | { t: "late"; id: number }
   | { t: "answer"; id: number; answer: Answer };
 export type FromRelay =
   | { t: "hello"; v: number; nonce: string; version: string }

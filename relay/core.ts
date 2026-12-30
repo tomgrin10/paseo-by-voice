@@ -113,12 +113,13 @@ export class Relay {
         }
         if (m.t === "keys" && Array.isArray(m.keys)) { const all = m.keys.filter(k => typeof k === "string" && k.length === 43).slice(-MOST_KEYS); this.keys(all); await this.o.keep(all); return; }
         if (m.t === "open" && typeof m.until === "number") { line.until = m.until; wire.keep({ until: m.until }); wire.send({ t: "open", until: m.until }); return; }
-        const w = m.t === "here" || m.t === "answer" ? line.waiting.get(m.id) : undefined;
+        const w = m.t === "here" || m.t === "answer" || m.t === "late" ? line.waiting.get(m.id) : undefined;
         if (!w) return;
         if (m.t === "here" && !w.handed) {
           clearTimeout(w.timer); w.handed = true; w.timer = setTimeout(() => w.done("unknown"), this.ms.answer);
           try { wire.send({ t: "ask", id: m.id, asked: w.asked }); } catch { this.drop(line); }
-        } else if (m.t === "answer" && w.handed) {
+        } else if (m.t === "late" && w.handed) w.done("asleep");
+        else if (m.t === "answer" && w.handed) {
           const a = m.answer;
           if (a && Number.isInteger(a.status) && a.status >= 200 && a.status <= 599 && typeof a.body === "string" && a.headers && typeof a.headers === "object") w.done(a); else w.done("unknown");
         }

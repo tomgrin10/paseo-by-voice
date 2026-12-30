@@ -44,6 +44,11 @@ test("an answer that isn't one, or for another number, isn't passed on", async (
   await a.receive({ t: "answer", id, answer: { status: 200, headers: {}, body: "early" } }); await a.receive({ t: "here", id }); await a.receive({ t: "answer", id: 99, answer: { status: 200, headers: {}, body: "other" } });
   await a.receive({ t: "answer", id, answer: { status: "200", headers: {}, body: "" } }); assert.match((await one).body, /NOT known/);
 });
+test("the computer says that the words came too late: NOT delivered", async () => {
+  const { relay, line } = await setup(), a = await line(); await a.receive({ t: "keys", keys: ["k".repeat(43)] });
+  const one = relay.ask(mcp()); await until("it rang", () => a.rings().length); const { id } = a.rings()[0] as { id: number };
+  await a.receive({ t: "late", id }); await a.receive({ t: "here", id }); await a.receive({ t: "late", id }); assert.match((await one).body, /NOT delivered/);
+});
 test("each key and each place has its own limit, and Connect opens the door for strangers only as long as it says", async () => {
   let now = 1_900_000_000_000; const { relay, line } = await setup({ now: () => now }), a = await line(); await a.receive({ t: "keys", keys: ["k".repeat(43)] });
   const reg = (place: string) => relay.ask({ route: "register", asked: { ...asked, path: "/register" }, key: null, place });

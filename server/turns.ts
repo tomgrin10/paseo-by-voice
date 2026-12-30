@@ -1,6 +1,6 @@
-/** What was asked and answered in each turn of a chat. The same as in paseo-slack, server/paseo.ts. */
-/** `prompts`: the message id of everything that was asked in it, null for what has none (another agent, a schedule, Paseo itself). */
-export type Turn = { id: string; began: number; prompts: (string | null)[]; answer: string | null; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
+/** What was asked and answered in each turn of a chat. Almost the same as in paseo-slack, server/paseo.ts. */
+/** `prompts`: the message id of everything that was asked in it, null for what has none (another agent, a schedule, Paseo itself). `texts`: what each of them says. */
+export type Turn = { id: string; began: number; prompts: (string | null)[]; texts: string[]; answer: string | null; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
 export type Row = { provider?: string; turnId?: string | null; timestamp: string; item: { type: string; text?: string; callId?: string; name?: string; metadata?: { title?: unknown } | null; clientMessageId?: string; messageId?: string } };
 /** What Paseo shows as a line of its own, though it asked the agent something: another agent, a schedule, a pull request. */
 const ASKED = /^paseo-(agent-message|system|change-request):/;
@@ -22,9 +22,9 @@ export function turnsOf(rows: Row[]): Turn[] {
   for (const { provider, turnId, timestamp, item } of rows) {
     if (!turnId || item.type === "plugin") continue;
     let t = turns.get(turnId);
-    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], answer: null, ended: false, more: false });
+    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], texts: [], answer: null, ended: false, more: false });
     const asked = item.type === "user_message" || item.type === "tool_call" && ASKED.test(item.callId ?? "");
-    if (asked) t.prompts.push(item.type === "user_message" ? item.clientMessageId ?? item.messageId ?? null : null);
+    if (asked) { t.prompts.push(item.type === "user_message" ? item.clientMessageId ?? item.messageId ?? null : null); t.texts.push(item.text ?? ""); }
     if (asked || item.type === "tool_call" && !isBooks(item)) t.since = "work";
     else if (item.type === "tool_call") t.since ??= "books";
     if (item.type === "assistant_message") {

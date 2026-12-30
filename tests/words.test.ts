@@ -32,6 +32,10 @@ test("what is read out has nothing in it that nobody can listen to", () => {
   assert.deepEqual(heard("In 2026 it cost 1250000 and the tax was 17%."), { text: "In 2026 it cost 1250000 and the tax was 17%.", more: false });
   assert.equal(heard("```\nonly code\n```").text, "");
 });
+test("a strange answer doesn't hold the plugin up", () => {
+  for (const x of ["[", "<a", "a", "```", "[x](", "![x](", " ", "\n", "\n |", "- ", "(", "( ", "*", "[x]((a)", "https://a", "\n\t"]) { const began = performance.now(); heard(x.repeat(200_000 / x.length)); assert.ok(performance.now() - began < 1_000, JSON.stringify(x)); }
+  assert.deepEqual(heard(`Done. ${" ".repeat(30_000)}And more.`), { text: "Done.", more: true }); assert.equal(heard("See [the page](https://example.com/a_(b)).").text, "See the page.");
+});
 test("a long one ends at a whole sentence and says that there is more", () => {
   const { text, more } = heard("This sentence is here again. ".repeat(60));
   assert.ok(more && text.length <= MAX_HEARD && text.endsWith("again."));

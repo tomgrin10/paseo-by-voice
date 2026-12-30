@@ -19,7 +19,7 @@ const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 
 type AuthMethod = "none" | "client_secret_post" | "client_secret_basic";
 type Client = { app: App; back: string[]; method: AuthMethod; secret: string | null; at: number; /** Kept for good once it was let in. */ in?: true };
-type Token = { kind: "access" | "refresh"; client: string; connection: string; until: number; /** When it was spent. */ spent?: number; /** The renewal key it was made from. */ from?: string; /** The two keys of one answer share it. */ pair: string; again?: number };
+type Token = { kind: "access" | "refresh"; client: string; connection: string; until: number; /** When it was spent. */ spent?: number; /** Another answer to the same renewal is in use. */ other?: true; /** The renewal key it was made from. */ from?: string; /** The two keys of one answer share it. */ pair: string; again?: number };
 type Kept = { client: string; app: App; at: number; used: number; /** Until it said the code it reaches nothing. */ waits?: { until: number; tries: number } };
 export type SignInState = { version: 1; clients: Record<string, Client>; tokens: Record<string, Token>; connections: Record<string, Kept>; address: string | null };
 export const emptyState = (): SignInState => ({ version: 1, clients: {}, tokens: {}, connections: {}, address: null });
@@ -181,9 +181,9 @@ export class SignIn {
     if (form.grant_type === "refresh_token") {
       const key = sha(form.refresh_token ?? ""), t = this.token_(key);
       if (!t || t.kind !== "refresh" || t.client !== id || !this.s.connections[t.connection]) return bad("invalid_grant");
-      if (t.spent !== undefined) {
+      if (t.spent !== undefined || t.other) {
         // The answer may have got lost on the way. It counts as theft once a key made from it was used, or later.
-        const lost = now - t.spent < AGAIN_MS && (t.again ?? 0) < MAX_AGAIN && this.made(key).length > 0 && this.made(key).every(([, k]) => k.spent === undefined);
+        const lost = !t.other && now - t.spent! < AGAIN_MS && (t.again ?? 0) < MAX_AGAIN && this.made(key).length > 0 && this.made(key).every(([, k]) => k.spent === undefined);
         if (!lost) { this.drop(t.connection, "stolen"); this.save(); return bad("invalid_grant"); }
         t.again = (t.again ?? 0) + 1;
       } else { t.spent = now; this.others(t, key); }
@@ -227,7 +227,7 @@ export class SignIn {
   /** Keys for one address are worth nothing at another: a new one signs everybody out. */
   moveTo(address: string | null): void { if (this.s.address === address) return; if (this.s.address !== null) this.disconnect("all"); this.s.address = address; this.save(); }
   /** For the relay: hashes of the keys it may treat as ours, also of one that ran out or was spent (it has to come here to count as stolen). The most needed last. */
-  hashes(): string[] { const spent = (t: Token) => t.kind === "refresh" && t.spent !== undefined ? 0 : 1; return Object.entries(this.s.tokens).sort(([, a], [, b]) => spent(a) - spent(b) || a.until - b.until).map(([k]) => k); }
+  hashes(): string[] { const spent = (t: Token) => t.kind === "refresh" && (t.spent !== undefined || t.other) ? 0 : 1; return Object.entries(this.s.tokens).sort(([, a], [, b]) => spent(a) - spent(b) || a.until - b.until).map(([k]) => k); }
   /** When each was last used is written now and then, not at every call. */
   flush(): void { this.save(); }
 
@@ -237,10 +237,10 @@ export class SignIn {
   private isMine(resource: string): boolean { return resource === `${this.s.address}/mcp`; }
   private theirs(hash: string, browser: string | undefined): boolean { return browser !== undefined && same(hash, sha(browser)); }
   private made(from: string): [string, Token][] { return Object.entries(this.s.tokens).filter(([, t]) => t.from === from); }
-  /** One of several answers to the same renewal is in use: the others are worth nothing any more. */
+  /** One of several answers to the same renewal is in use: the others are worth nothing any more. Whoever still renews with one of them shows that two have the keys. */
   private others(t: Token, key: string): void {
     if (!t.from) return;
-    for (const [k, x] of this.made(t.from)) if (k !== key && x.pair !== t.pair) delete this.s.tokens[k];
+    for (const [k, x] of this.made(t.from)) if (k !== key && x.pair !== t.pair) { if (x.kind === "refresh") x.other = true; else delete this.s.tokens[k]; }
   }
   private issue(client: string, connection: string, from?: string): Reply {
     const access = random(), refresh = random(), pair = random(6), now = this.now();
@@ -259,7 +259,7 @@ export class SignIn {
   /** Keys that ran out, and connections that can't come back. An access key stays a day longer, so the relay still knows it. */
   private tidy(): void {
     const now = this.now(), alive = new Set<string>();
-    for (const [k, t] of Object.entries(this.s.tokens)) { if (t.until + (t.kind === "access" ? 24 * HOUR : 0) <= now) { delete this.s.tokens[k]; continue; } if (t.until > now && (t.kind === "access" || t.spent === undefined)) alive.add(t.connection); }
+    for (const [k, t] of Object.entries(this.s.tokens)) { if (t.until + (t.kind === "access" ? 24 * HOUR : 0) <= now) { delete this.s.tokens[k]; continue; } if (t.until > now && (t.kind === "access" || t.spent === undefined && !t.other)) alive.add(t.connection); }
     // A connection may still ask for its lost answer again.
     for (const t of Object.values(this.s.tokens)) if (t.spent !== undefined && now - t.spent < AGAIN_MS) alive.add(t.connection);
     for (const [id, c] of Object.entries(this.s.connections)) if (!alive.has(id) || c.waits && c.waits.until <= now) this.drop(id, "over");

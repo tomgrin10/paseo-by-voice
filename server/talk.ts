@@ -3,6 +3,7 @@ import { settled } from "./backoff.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
 import type { Turn } from "./turns.ts";
 import { heard, MAX_WORDS, plain, prompt, sameWords } from "./words.ts";
+import { readSpoken } from "../shared/spoken.ts";
 import type { App } from "../shared/wire.ts";
 
 /**
@@ -22,9 +23,9 @@ export type Chats = {
   turns(id: string): Promise<Turn[]>;
 };
 export type Outcome = "completed" | "failed" | "canceled";
-type Said = { id: string; connection: string; app: App; agent: string; at: number; /** Its turn is over. */ over?: Outcome | "lost" };
+type Said = { id: string; connection: string; app: App; agent: string; at: number; /** Its turn is over. */ over?: Outcome | "lost"; /** The app surely heard that it arrived. */ sure?: true };
 /** What is only in memory: words, and calls that wait. */
-type Live = { key: string; /** The call that brought it is still open. */ open: boolean; /** Nobody knows whether that call's end was heard. */ unsure: boolean; asked: number; /** It waits for the person's OK. */ asks?: "new" | "told"; missed?: true };
+type Live = { key: string; /** The call that brought it is still open. */ open: boolean; asked: number; /** It waits for the person's OK. */ asks?: "new" | "told"; /** Paseo didn't say that it took it. */ missed?: true };
 export type TalkOptions = { file: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true };
 
@@ -44,6 +45,10 @@ export const SAYS = {
   nothing: "Nothing is waiting. Whatever Paseo had to say was said already.",
   asks: "It needs the person's OK before it goes on. That can only be given in Paseo, not by voice. Tell the person.",
   held: "The same words are being worked on already, so they were not sent a second time.",
+  arrived: "These words had already arrived, so they were not sent a second time. If the person wants it done again, they can say it once more.",
+  before: "NOT delivered. Something said before is still on its way in Paseo, and nobody can tell whether it was the same. Tell the person to look in Paseo, or to say it again in a few minutes.",
+  slow: "NOT delivered. Paseo was too slow on the person's computer. Tell the person, and that they can say it again.",
+  ended: "NOT delivered. The person chose another chat or ended this just now.",
   changed: "The person chose another chat or ended this. Nothing more comes from the one before.",
 } as const;
 const ENDS: Record<"mixed" | "silent" | "failed" | "canceled" | "lost", string> = {
@@ -63,35 +68,54 @@ export class Talk {
   constructor(o: TalkOptions) { this.o = o; this.now = o.now ?? Date.now; }
 
   private load(): Promise<void> { return this.loaded ??= readJson<{ version: 1; said: Said[] }>(this.o.file).then(k => { this.said = (k?.said ?? []).filter(s => this.now() - s.at < KEEP_MS); }, e => { this.o.log?.(`what waits couldn't be read: ${(e as Error).message}`); }); }
-  private save(): Promise<void> { return this.saving = this.saving.then(() => writeFileAtomic(this.o.file, JSON.stringify({ version: 1, said: this.said.map(({ id, connection, app, agent, at, over }) => ({ id, connection, app, agent, at, ...(over ? { over } : {}) })) }))).catch(e => { this.o.log?.(`what waits couldn't be saved: ${(e as Error).name}`); }); }
+  private save(): Promise<void> { return this.saving = this.saving.then(() => writeFileAtomic(this.o.file, JSON.stringify({ version: 1, said: this.said.map(({ id, connection, app, agent, at, over, sure }) => ({ id, connection, app, agent, at, ...(over ? { over } : {}), ...(sure ? { sure } : {}) })) }))).catch(e => { this.o.log?.(`what waits couldn't be saved: ${(e as Error).name}`); }); }
   private ring(): void { for (const b of [...this.bells]) b(); }
   private of(connection: string): Said[] { return this.said.filter(s => s.connection === connection); }
 
   async tell(connection: string, app: App, words: string, call: number): Promise<Reply> {
     await this.load();
-    const until = this.now() + (this.o.holdMs ?? HOLD_MS), clean = plain(words), no = (text: string): Reply => ({ text, error: true });
+    const began = this.now(), until = began + (this.o.holdMs ?? HOLD_MS), clean = plain(words), no = (text: string): Reply => ({ text, error: true });
     if (!sameWords(clean)) return no(SAYS.empty);
     if (clean.length > MAX_WORDS) return no(SAYS.long);
     const agent = this.o.chosen(), chat = agent ? await this.o.chats.get(agent).catch(() => undefined) : null;
     if (chat === undefined) return no("NOT delivered. Paseo didn't answer on the person's computer. Tell the person.");
     if (!agent || !chat || chat.archived || this.o.chosen() !== agent) return no(SAYS.nobody);
-    // Only while the first call is open, or when its end may never have been heard: else the same words are meant again.
-    const twice = this.of(connection).find(s => { const l = this.live.get(s.id); return !s.over && !!l && (l.open || l.unsure) && l.key === sameWords(clean); });
-    if (twice) { this.live.get(twice.id)!.unsure = false; const r = await this.wait(connection, call, until); return { ...r, text: `${SAYS.held} ${r.text}` }; }
+    // Since a restart nobody knows which words those were. The chat does.
+    const unknown = () => this.of(connection).filter(s => !s.sure && !this.live.get(s.id)?.key);
+    if (unknown().length) { await this.look(agent); if (unknown().some(s => !s.over)) return no(SAYS.before); }
+    // Only while the first call is open, or when the app may not know that it arrived, also when it is over by now: else the same words are meant again.
+    const twice = this.of(connection).find(s => { const l = this.live.get(s.id); return !!l && (l.open || !s.sure) && l.key === sameWords(clean); });
+    if (twice) return this.again(twice, connection, call, until, clean);
     const now = this.now();
     while (this.times.length && this.times[0]! <= now - 60_000) this.times.shift();
     if (this.times.length >= A_MINUTE) return no(SAYS.fast);
     if (this.said.filter(s => !s.over).length >= WAITING) return no(SAYS.full);
     this.times.push(now);
-    const s: Said = { id: randomUUID(), connection, app, agent, at: now }, l: Live = { key: sameWords(clean), open: true, unsure: false, asked: 0 };
+    const s: Said = { id: randomUUID(), connection, app, agent, at: now }, l: Live = { key: sameWords(clean), open: true, asked: 0 };
     this.said.push(s); this.live.set(s.id, l); this.calls.set(call, { told: [], sent: s.id, connection });
     await this.save();
-    if (!await this.give(s, prompt(app, clean, now))) { l.open = false; l.unsure = true; l.missed = true; return no(SAYS.unsure); }
+    // While that was written the person may have ended it, or the computer may have slept. Then it isn't sent.
+    const ended = !this.said.includes(s) || this.o.chosen() !== agent;
+    if (ended || this.now() - began > HOLD_MS) { this.said = this.said.filter(x => x !== s); this.live.delete(s.id); await this.save(); return no(ended ? SAYS.ended : SAYS.slow); }
+    if (!await this.give(s, prompt(app, clean, now))) { l.open = false; l.missed = true; return no(SAYS.unsure); }
     return this.wait(connection, call, until, s);
+  }
+  /** The same words, and the app may not know that they arrived. They don't run a second time. */
+  private async again(s: Said, connection: string, call: number, until: number, clean: string): Promise<Reply> {
+    const l = this.live.get(s.id)!;
+    if (l.missed) {
+      // Maybe it never got there. Only if the chat surely doesn't have it, it goes out once more, under the same id.
+      const there = await this.o.chats.turns(s.agent).then(all => all.some(t => t.prompts.includes(s.id)), () => null);
+      if (there === null || !there && !await this.give(s, prompt(s.app, clean, s.at))) return { text: SAYS.unsure, error: true };
+      delete l.missed; if (s.over === "lost") delete s.over;
+    }
+    const c = { told: [] as string[], sent: s.id, connection }; this.calls.set(call, c);
+    const r = await this.wait(connection, call, until);
+    return { ...r, text: `${c.told.includes(s.id) ? SAYS.arrived : SAYS.held} ${r.text}` };
   }
   /** Paseo takes one id only once, so it may be asked a second time. */
   private async give(s: Said, text: string): Promise<boolean> {
-    for (let n = 0; n < 2; n++) try { await this.o.chats.send(s.agent, text, s.id); return true; } catch (e) { this.o.log?.(`Paseo didn't take it: ${(e as Error).name}`); }
+    for (let n = 0; n < 2 && this.said.includes(s); n++) try { await this.o.chats.send(s.agent, text, s.id); return true; } catch (e) { this.o.log?.(`Paseo didn't take it: ${(e as Error).name}`); }
     try { return (await this.o.chats.turns(s.agent)).some(t => t.prompts.includes(s.id)); } catch { return false; }
   }
   async hear(connection: string, call: number): Promise<Reply> { await this.load(); return this.wait(connection, call, this.now() + (this.o.holdMs ?? HOLD_MS)); }
@@ -122,7 +146,7 @@ export class Talk {
       if (this.now() >= until) await this.look(open[0]!.agent);
     }
   }
-  private liveOf(s: Said): Live { let l = this.live.get(s.id); if (!l) this.live.set(s.id, l = { key: "", open: false, unsure: false, asked: 0 }); return l; }
+  private liveOf(s: Said): Live { let l = this.live.get(s.id); if (!l) this.live.set(s.id, l = { key: "", open: false, asked: 0 }); return l; }
   private bell(until: number): Promise<void> {
     return new Promise(resolve => { const end = () => { clearTimeout(t); this.bells.delete(end); resolve(); }, t = setTimeout(end, Math.max(0, until - this.now())); this.bells.add(end); });
   }
@@ -157,8 +181,10 @@ export class Talk {
     const c = this.calls.get(call); if (!c) return;
     this.calls.delete(call);
     const l = c.sent ? this.live.get(c.sent) : undefined;
-    if (l) { l.open = false; if (!ok) l.unsure = true; }
-    if (!ok || !c.told.length) return;
+    if (l) l.open = false;
+    const s = ok && !l?.missed && this.said.find(s => s.id === c.sent);
+    if (s) s.sure = true;
+    if (!ok || !c.told.length) { if (s) void this.save(); return; }
     if (c.text) this.last.set(c.connection, { text: c.text, at: this.now() });
     const gone = this.said.filter(s => c.told.includes(s.id)), first = gone.find(s => s.over === "completed");
     if (first) this.o.onPassed?.(first.agent, first.app, gone.map(s => s.id));
@@ -182,8 +208,10 @@ export class Talk {
       const chat = await this.o.chats.get(agent), turns = await this.o.chats.turns(agent); let changed = false;
       const newest = turns.at(-1)?.id;
       for (const s of this.said) {
-        if (s.agent !== agent || s.over) continue;
+        if (s.agent !== agent) continue;
         const t = turns.find(t => t.prompts.includes(s.id)), l = this.liveOf(s);
+        if (t && !l.key) l.key = sameWords(readSpoken(t.texts[t.prompts.indexOf(s.id)] ?? "")?.words ?? "");
+        if (s.over) continue;
         // Another turn runs already: this one is over, though how isn't said any more.
         if (t) { if (ended?.id === t.id) s.over = ended.outcome; else if (t.id !== newest || !chat || chat.idle) s.over = t.ended ? "completed" : "lost"; if (s.over) changed = true; }
         else if (!chat || chat.archived || chat.idle && !l.open && this.now() - s.at > 30_000) { s.over = "lost"; changed = true; }

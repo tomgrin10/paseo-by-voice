@@ -23,7 +23,9 @@ When the person presses Connect, the computer tells the relay until when, and gi
 
 For each request the relay **rings first** and hands it over only once the computer says "here" (`shared/wire.ts`). A computer that sleeps gets nothing that could run hours later, and "NOT delivered" is true. After the handing over, no answer means "NOT known".
 
+The computer looks at its clock too. A request that comes more than 10 seconds after "here", or without a ring, isn't carried out: it says "late", and the app hears "NOT delivered". The relay waits 50 seconds for an answer; one that goes out more than 45 seconds after "here" counts as not heard.
+
 ## At Cloudflare
-One press makes an account without a sign-in, which Cloudflare deletes after an hour unless the person keeps it. Nobody can connect before it is kept and the relay has proved its key again, and it proves it once more after that hour. The link that keeps the account is shown only on a press and deleted afterwards. With an account of their own a person can paste a token instead: it is used once and not kept.
+One press makes an account without a sign-in, which Cloudflare deletes after an hour unless the person keeps it. Nobody can connect before it is kept and the relay has proved its key again, and it proves it once more after that hour. Once there is a line, only the line is the proof, and only one that connected after the hour: a second connection would throw out the first. The link that keeps the account is shown only on a press and deleted afterwards. With an account of their own a person can paste a token instead: it is used once and not kept.
 
 When an address is removed, somebody else may get the same name later. So Settings lets go of it only after the person says that the apps and the program are deleted.

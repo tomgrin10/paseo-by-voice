@@ -4,9 +4,13 @@ import { chatsOf } from "./server/paseo.ts";
 import { Service } from "./server/service.ts";
 import { actRpc, chatsRpc, linkRpc, viewRpc } from "./shared/contract.ts";
 
-/** Who may talk with Paseo is a person's to say, in Settings. An agent has the same connection to Paseo, but says who it is. */
+/**
+ * Who may talk with Paseo is a person's to say, in Settings. An agent has the same connection to Paseo, but says who it is.
+ * And only somebody who may manage this Paseo: a guest who may read it could else connect an app of their own.
+ */
 function person({ origin, account }: PluginHandlerContext): void {
   if (origin.agentId || origin.scheduleId || origin.transport === "plugin" || account.service) throw new Error("Only a person can do this, in Paseo, Settings, Paseo by voice.");
+  if (!account.permissions?.includes("daemon.manage")) throw new Error("Only somebody who may manage this Paseo can do this.");
 }
 
 export default async function contribute(server: PluginServerContext) {

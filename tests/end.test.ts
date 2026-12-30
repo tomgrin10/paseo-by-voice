@@ -143,7 +143,9 @@ test("renewing: a lost answer may be asked for again, a stolen key ends it all",
   const { a } = await getIn("Claude"), old = a.refresh;
   assert.equal((await a.renew(old)).status, 200); const lost = { access: a.access, refresh: a.refresh };
   assert.equal((await a.renew(old)).status, 200, "the first answer never came"); assert.equal((await a.rpc("tools/list")).status, 200);
-  assert.equal((await a.rpc("tools/list", undefined, lost.access)).status, 401, "the other answer's keys are worth nothing now"); assert.notEqual((await a.renew(lost.refresh)).status, 200);
+  assert.equal((await a.rpc("tools/list", undefined, lost.access)).status, 401, "the other answer's keys are worth nothing now");
+  // Whoever still renews with the other answer shows that two have the keys: said, and not only quietly thrown out.
+  assert.notEqual((await a.renew(lost.refresh)).status, 200); assert.equal((await a.rpc("tools/list")).status, 401); assert.equal((await s.view()).ended?.why, "stolen"); await s.act({ do: "read" });
   const b = await getIn("Claude"), spent = b.a.refresh; await b.a.renew(); await b.a.rpc("tools/list");
   assert.equal((await b.a.token({ grant_type: "refresh_token", refresh_token: spent })).status, 400); assert.equal((await b.a.rpc("tools/list")).status, 401);
   assert.equal((await s.view()).ended?.why, "stolen");
@@ -176,6 +178,26 @@ test("the line breaks after the words were handed on: nobody claims to know, and
   sockets.at(-1)!.close(); assert.equal(await told, UNKNOWN);
   await until("the line is back", async () => (await first.rpc("ping")).body?.result);
   assert.match(await first.tell("Order the blue sign"), /^The same words are being worked on already/); assert.equal(chat.x.sent.length, before + 1);
+});
+
+test("the line breaks, the work gets done, and the same words bring the answer", async () => {
+  const before = chat.x.sent.length, told = first.tell("Order the green sign"); await until("the chat has it", () => chat.x.sent.length > before);
+  sockets.at(-1)!.close(); assert.equal(await told, UNKNOWN);
+  const t = chat.x.begin("assistant", chat.x.sent.slice(-2).map(m => m.id)); await s.turnEnded("assistant", chat.x.end("assistant", t, "Ordered."), "completed");
+  await until("the line is back", async () => (await first.rpc("ping")).body?.result);
+  assert.match(await first.tell("Order the green sign"), /had already arrived.*Ordered/); assert.equal(chat.x.sent.length, before + 1);
+});
+test("Settings, open while the line connects after Cloudflare's hour, doesn't take its own line away", async () => {
+  for (let n = 0; n < 6; n++) {
+    const f = await (s.address as any).read(); await s.stop(); await (s.address as any).save({ ...f, unproven: Date.now() - 1 }); s = make(); await s.start(); await new Promise(r => setTimeout(r, n * 2)); await s.view();
+    await connected(); await until("proven", async () => { (s.address as any).looked = 0; await s.view(); return !(await (s.address as any).read()).unproven; }); assert.equal((await s.view()).line, "connected");
+  }
+});
+test("Disconnect drops what waits, and a call that waits for it ends", async () => {
+  const { a } = await getIn("Claude"), before = chat.x.sent.length, told = a.tell("Compare the offers"); await until("the chat has it", () => chat.x.sent.length > before);
+  const mine = () => readFile(join(folder, "waiting.json"), "utf8").then(t => (JSON.parse(t).said as { app: string }[]).filter(x => x.app === "Claude").length); assert.equal(await mine(), 1);
+  await s.act({ do: "disconnect", id: (await s.view()).connections.find(c => c.app === "Claude")!.id }); assert.doesNotMatch(await told, /Delivered/);
+  await until("nothing of it waits", async () => await mine() === 0); assert.equal((await a.rpc("tools/list")).status, 401);
 });
 
 test("another chat, or none: what waits is dropped", async () => {

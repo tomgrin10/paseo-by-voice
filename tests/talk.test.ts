@@ -73,6 +73,40 @@ test("the same words again run once while the first call is open or its end is u
   await s.tell("Start the report"); assert.equal(s.x.sent.length, 2, "it was heard, so it is meant again");
   await s.tell("Order the sign", "a", false); await s.tell("Order the sign"); assert.equal(s.x.sent.length, 3, "nobody knows whether they heard that it arrived");
 });
+test("the answer got lost and the work is over: the same words bring the answer, not the work again", async t => {
+  const s = await setup(t); await s.tell("Order the sign", "a", false); await s.answers("Ordered.");
+  const again = await s.tell("Order the sign"); assert.match(again, /had already arrived/); assert.match(again, /Ordered/); assert.equal(s.x.sent.length, 1);
+  await s.tell("Order the sign"); assert.equal(s.x.sent.length, 2, "they heard it, so now it is meant again");
+});
+test("the same after a restart: the chat knows the words, and the disk doesn't", async t => {
+  const s = await setup(t); await s.tell("Order the sign", "a", false); const turn = s.x.begin("assistant", [s.x.sent[0]!.id]);
+  await s.talk.stop(); s.again(); assert.match(await s.tell("order the sign!", "a", false), /being worked on already/);
+  await s.talk.stop(); s.x.end("assistant", turn, "Ordered."); s.again(); assert.match(await s.tell("Order the sign"), /had already arrived.*Ordered/);
+  assert.equal(s.x.sent.length, 1); assert.doesNotMatch(await readFile(s.file, "utf8"), /sign/i);
+});
+test("after a restart, something that the chat doesn't show yet: nothing is sent that could be the same", async t => {
+  const s = await setup(t); await s.tell("Order the sign", "a", false); s.x.info.get("assistant")!.idle = false; await s.talk.stop(); s.again();
+  assert.equal(await s.tell("Order the sign"), SAYS.before); assert.equal(await s.tell("Hello", "b"), SAYS.working, "another connection isn't held up"); assert.equal(s.x.sent.length, 2);
+});
+test("Paseo never said that it took it: the same words go out once more under the same id", async t => {
+  const s = await setup(t); s.x.fail = 9; assert.equal(await s.tell("Order the sign"), SAYS.unsure); s.x.fail = 0;
+  assert.match(await s.tell("Order the sign"), /being worked on/); assert.equal(s.x.sent.length, 1); await s.answers("Ordered."); assert.match(await s.hear(), /Ordered/);
+  // The chat has it after all, or can't be read: nothing goes out.
+  s.x.fail = 9; assert.equal(await s.tell("Order the flag"), SAYS.unsure); const flag = (s.talk as any).said.at(-1).id as string; const real = (s.talk as any).o.chats.turns; s.x.fail = 0;
+  (s.talk as any).o.chats.turns = async () => { throw new Error("away"); }; assert.equal(await s.tell("Order the flag"), SAYS.unsure); (s.talk as any).o.chats.turns = real;
+  await s.answers("The flag is ordered.", [flag]); assert.match(await s.tell("Order the flag"), /had already arrived.*flag is ordered/); assert.equal(s.x.sent.length, 1);
+});
+test("ended, or another chat, in the very moment of sending: nothing is sent", async t => {
+  const s = await setup(t), talk = s.talk as any, save = talk.save.bind(talk); let then = async () => {};
+  talk.save = async () => { await save(); const f = then; then = async () => {}; await f(); };
+  then = async () => { await s.talk.drop("a"); }; assert.equal(await s.tell("Order the sign"), SAYS.ended);
+  then = async () => { s.choose("other"); }; assert.equal(await s.tell("Order the sign"), SAYS.ended);
+  assert.equal(s.x.sent.length, 0); s.choose("assistant"); assert.equal(await s.hear(), SAYS.nothing);
+});
+test("the computer slept before Paseo had the words: they are not sent hours later", async t => {
+  let now = 1_900_000_000_000; const s = await setup(t, { holdMs: 0, now: () => now }), talk = s.talk as any, save = talk.save.bind(talk);
+  talk.save = async () => { await save(); now += 3_600_000; }; assert.equal(await s.tell("Order the sign"), SAYS.slow); assert.equal(s.x.sent.length, 0);
+});
 test("yes to two questions counts twice", async t => {
   const s = await setup(t);
   for (const _ of [1, 2]) { await s.tell("Yes"); await s.answers("Good. And the next one?"); await s.hear(); }
