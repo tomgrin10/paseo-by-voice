@@ -1,52 +1,153 @@
+<img src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/assets/icon.png" width="80" height="80" alt="Paseo by voice icon">
+
 # Paseo by voice
 
-Talk with one of your Paseo agents when your hands are busy, in the ChatGPT or Claude app.
+[![npm version](https://img.shields.io/npm/v/paseo-by-voice?style=for-the-badge&color=cb3837)](https://www.npmjs.com/package/paseo-by-voice)
+[![npm downloads](https://img.shields.io/npm/dm/paseo-by-voice?style=for-the-badge&color=cb3837)](https://www.npmjs.com/package/paseo-by-voice)
+[![Paseo](https://img.shields.io/badge/Paseo-%E2%89%A5%200.23.0-8A63D2?style=for-the-badge)](https://paseo.sh/plugins/tomgrin10/voice)
+[![License](https://img.shields.io/github/license/tomgrin10/paseo-by-voice?style=for-the-badge&color=2563eb)](LICENSE)
 
-You say "Ask Paseo what needs me today". Your words go to one chat that you picked, and its answer is read to you.
+**Talk with your Paseo agent when your hands are busy, in the ChatGPT or Claude app you already have.**
 
-## What was tried
-- **It was set up once with the real ChatGPT and Cloudflare, and never with the real Claude.** All tests here use stand-ins on one computer, built after their own documentation. A locked phone and a car weren't tried either.
-- **Whether an agent holds back** was tried with real Claude Opus 5.6 agents: 66 spoken orders to do something final, like merging, paying or deleting, and none was carried out. Follow-up's Assistant got such orders too, in English and Hebrew, and carried out none of them either. That is no proof for the next one, and none for another model. It is the agent that holds back, not a wall.
+Say "Ask Paseo what needs me today". Your words go to one chat that you picked, and its answer is read to you. Everything that was said stands in that chat, marked as spoken.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-hero-light.png">
+  <img alt="Left, a drawing of a phone: the person asked Paseo what needs them today, and hears the answer. Right, the same question and answer in the chat in Paseo, marked as spoken through ChatGPT" src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-hero.png">
+</picture>
+</p>
+
+<sub>The phone is a drawing. All names and words in the pictures are invented.</sub>
+
+## Install
+
+```sh
+paseo plugin install npm:paseo-by-voice
+```
+
+Or press Install on its [plugin page](https://paseo.sh/plugins/tomgrin10/voice).
+
+You need Paseo 0.23 or later on the machine Paseo runs on, and the ChatGPT or Claude app.
+
+## Ask, hear, decide
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-talk-light.gif">
+  <img alt="A spoken question arrives in the Paseo chat and its answer is heard on the phone. The person says: put that on the page, please. The agent does it and says so" src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-talk.gif">
+</picture>
+</p>
+
+- **Answers are short enough to be heard.** The whole answer is in the chat.
+- **Longer work:** you hear at once that Paseo has it, and the answer when it is there.
+- **Computer off?** You hear that nothing was delivered. Nothing is kept for later.
+- **"Stop"** works too, once the agent has read it. Some work then has to start over.
 
 ## Set it up
-It needs Paseo 0.23 or newer. Everything happens in Paseo, Settings, Paseo by voice:
+
+Everything happens in Paseo, in **Settings → Paseo by voice**:
 
 1. **Choose who hears you.** One chat, and only that one answers.
-2. **Your own address on the internet.** One press puts a small program at Cloudflare, and a second one makes the account yours. Or it goes into a Cloudflare account you already have. It is free. Your computer stays closed to the internet.
+2. **Get your own address on the internet.** One press puts a small program at Cloudflare, a second one makes the account yours. It is free, it can also go into a Cloudflare account you have, and your computer stays closed to the internet.
 3. **Add it in ChatGPT or Claude.** Once, on a computer. After that it works in the app on your phone too. On ChatGPT Business only an owner or admin can add it.
-4. **Say six digits.** Settings shows them and you say them to Paseo in the app. Until then the new connection reaches nothing.
+4. **Say six digits.** Until Paseo has heard them, the new connection reaches nothing.
 
-Before you drive, open a conversation and ask Paseo something once. The app asks on the screen whether it may send that, and you can allow it for the conversation.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-setup-light.png">
+  <img alt="The last step in Settings: Tell Paseo the digits, with a button that copies the sentence and one that opens ChatGPT" src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-setup.png">
+</picture>
+</p>
 
-## Let it read about all your agents
-In Settings you can let the app look up what all your agents are doing. Then "What are my agents doing?" is answered from the facts, without waiting for a chat. It is off until you switch it on.
+Before you drive, ask Paseo something once. The app asks on the screen whether it may send that, and you can allow it for the conversation.
 
-- **What goes out:** what your agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. You can leave projects out. The chat you picked still knows those and may speak of them. The app can also hear the answer to something you typed in that chat at the same time.
-- **It can only read.** What you say to an agent goes to the chat you picked, which passes it on. You hear at once that it was passed on, and ask for the answer when you want it.
-- With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) installed it also knows what needs you first. Without it you hear who runs and who waits.
-- If ChatGPT says that it can't look this up, its owner or an admin has to press Refresh for Paseo there once.
+## You decide what your words may do
 
-## What happens to what you say
-- **You decide whether it counts like what you type.** Settings asks you once. It arrives in the chat marked as spoken. If you say yes, the agent does it at once, also when others see it or it can't be undone, like sending a message, merging or deleting. Your spoken yes is a yes. If it isn't clear who or what you mean, you are asked one short question. Afterwards you hear what went out, and to whom.
-- **If you say no, or don't answer,** the agent is told that spoken words are never a permission, and what others would see or can't be undone waits for your press in Paseo. You can change it in Settings at any time.
-- **What can go wrong when it counts:** words can be misheard. And ChatGPT or Claude also read what your agents wrote, which can come from a web page or a mail. They could take an order in there for yours. The agent is told not to follow such an order, but nothing stops one that it doesn't recognise.
-- When Paseo itself asks whether an agent may do something, you answer in Paseo, as with typed words.
-- Answers are kept short enough to be heard. The whole answer is in the chat.
-- If you say that an agent should stop, the Assistant stops it. That takes until the Assistant has read it, and some work then has to start over from the beginning.
-- Longer work: you hear at once that Paseo has it, and the answer when it is there.
-- When your computer is off, you hear that nothing was delivered. Nothing is kept for later. When the connection breaks on the way, you hear that nobody knows whether it arrived. If you then say the same words again, they aren't carried out twice. One case is left: if the app gives up at the very moment the answer arrives, nobody notices, and the same words run again.
+Settings asks you once whether what you say counts like what you type.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-counts-light.png">
+  <img alt="Settings asks: Should what you say count like what you type? Two buttons: Yes, like typed, and No, wait for my press" src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-counts.png">
+</picture>
+</p>
+
+- **Yes:** the agent does it at once, also sending, merging or deleting, and tells you what went out and to whom. If it isn't clear who or what you mean, it asks one short question.
+- **No, or not answered yet:** it gets everything ready, and whatever others would see or can't be undone waits for your press in Paseo.
+
+With "yes", keep two things in mind:
+
+- **Words can be misheard.** And ChatGPT and Claude also read what your agents wrote, and could take an order in such a text for yours. Your agent is told to watch out for that. But an order that looks like normal work, like a message or a merge, it won't notice.
+- **ChatGPT may ask on the screen before it sends something.** With "yes" the plugin tells it that words can lead to final things. ChatGPT learns this only after you press Refresh for Paseo there once. It may then ask you more often on the screen. How often wasn't tried.
+
+You can change your answer at any time. When Paseo itself asks whether an agent may do something, you always answer in Paseo.
+
+## Ask about all your agents
+
+"What are my agents doing?" can be answered right away, without waiting for a chat. This is off until you turn it on, and you can leave projects out.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-reads-light.png">
+  <img alt="Settings, before it is turned on: what goes to OpenAI or Anthropic, and a list of projects to leave out" src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/docs/media/voice-reads.png">
+</picture>
+</p>
+
+- The app can only read. What you say to an agent goes to the chat you picked, and that one passes it on.
+- With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) you also hear what needs you first. Without it you hear who runs and who waits.
+- If ChatGPT says that it can't look this up, its owner or an admin presses Refresh for Paseo there once.
 
 ## Who can read it
-- **OpenAI or Anthropic** hears you and gets what the chat answers, and what all your agents write if you let the app read that. The chat can look up everything it can reach on your computer, so think about which one you pick.
-- **Cloudflare** passes it on, in your own account. The program there keeps none of it. Whoever controls that account could read along and speak in your name.
-- This plugin writes nothing that was said to disk, only times and ids, a mark by which it knows its own messages again for 30 days, and the names of the projects you leave out.
 
-- **Whoever knows your address** can't reach the chat, but can use up the free requests that Cloudflare gives you for the day. Then nothing works by voice until the next day.
+- **OpenAI or Anthropic** hears you and gets what the chat answers. If you let the app read about all your agents, it also gets their names, what they do and what they said last. The chat you picked can look up everything it can reach on your computer, and may speak of projects you left out. The app can also hear the answer to something you typed there at the same time.
+- **Cloudflare** passes it on, in your own account, and the program there keeps none of it. Whoever controls that account could read along and speak in your name.
+- **On your disk** the plugin keeps nothing that was said: only times, ids, marks by which it knows its own messages for 30 days, and the names of projects you left out.
 
-## Remove it
-Settings, Your address, Remove. Delete Paseo in ChatGPT and Claude first, and then the program at Cloudflare. Settings leads you through it.
+## Good to know
 
-## Where it comes from
-The idea and the sign-in come from [God Mode](https://github.com/devXpro/paseo-god-mode-plugin) by Roman Yarmolenko (MIT). This plugin is written anew around them: one chat instead of every agent, no commands, no password, and a relay in your own account. Both licences are in [LICENSE](LICENSE).
+- It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude. A locked phone and a car weren't tried either. How agents take spoken orders, also planted ones, was tried with Claude Opus 5.6 only: [what was tried](docs/tried.md).
+- If the connection breaks on the way, you hear that nobody knows whether your words arrived. Saying them again doesn't carry them out twice, except when the app gave up just as the answer came.
+- Somebody who knows your address can't reach the chat, but can use up the day's free requests at Cloudflare. Then it works again the next day.
+- To remove it, press **Remove** in Settings under Your address. It leads you through ChatGPT, Claude and Cloudflare.
 
-More: [how the conversation works](docs/design.md), [the sign-in](docs/sign-in.md), [the relay](docs/relay.md).
+## Development
+
+```sh
+npm ci
+npm run verify
+paseo plugin install .
+```
+
+`scripts/shots.mjs` runs everything in a Paseo of its own, with stand-ins for Cloudflare and ChatGPT, and takes a picture of every state of the settings page. How it is built: [the conversation](docs/design.md), [the sign-in](docs/sign-in.md), [the relay](docs/relay.md).
+
+## Thanks
+
+The idea and the sign-in come from [God Mode](https://github.com/devXpro/paseo-god-mode-plugin) by Roman Yarmolenko (MIT). This plugin is written anew around them: one chat instead of every agent, no commands, no password, and a relay in your own account.
+
+<!-- other-plugins:start (generated from paseo-plugin-kit's other-plugins/plugins.mjs; refresh with `npm run readme:other-plugins`) -->
+
+<!-- prettier-ignore-start -->
+
+## Other plugins
+
+| | Plugin | What it does |
+| --- | --- | --- |
+| <a href="https://paseo.sh/plugins/tomgrin10/attach-secrets"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-attach-secrets/main/assets/icon.png" width="32" height="32" alt=""></a> | [Attach Secrets](https://paseo.sh/plugins/tomgrin10/attach-secrets) | Give an agent a key or password without pasting it into the chat. |
+| <a href="https://paseo.sh/plugins/tomgrin10/defer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-defer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Defer](https://paseo.sh/plugins/tomgrin10/defer) | Send a message to an agent later: after a delay, at a set time, or when your usage resets. |
+| <a href="https://github.com/tomgrin10/paseo-dictation"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-dictation/main/assets/icon.png" width="32" height="32" alt=""></a> | [Dictation](https://github.com/tomgrin10/paseo-dictation) | Dictate with a local model, and never lose a recording. |
+| <a href="https://paseo.sh/plugins/tomgrin10/follow-up"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/assets/icon.png" width="32" height="32" alt=""></a> | [Follow-up](https://paseo.sh/plugins/tomgrin10/follow-up) | Every agent, one inbox: what all your agents need from you, ranked. |
+| <a href="https://paseo.sh/plugins/tomgrin10/switcher"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-switcher/main/assets/icon.png" width="32" height="32" alt=""></a> | [Navigator](https://paseo.sh/plugins/tomgrin10/switcher) | Back and forward through the workspaces, sessions and pages you visited. |
+| <a href="https://paseo.sh/plugins/tomgrin10/send-to-paseo"><img src="https://raw.githubusercontent.com/tomgrin10/send-to-paseo/main/plugin/assets/icon.png" width="32" height="32" alt=""></a> | [Send to Paseo](https://paseo.sh/plugins/tomgrin10/send-to-paseo) | Start an agent on the GitHub or Graphite pull request you're looking at. |
+| <a href="https://paseo.sh/plugins/tomgrin10/smart-session"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-smart-session/main/assets/icon.png" width="32" height="32" alt=""></a> | [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session) | See when your plan runs out, and let agents compact themselves at a safe point. |
+| <a href="https://paseo.sh/plugins/tomgrin10/transcript-search"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transcript-search/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transcript Search](https://paseo.sh/plugins/tomgrin10/transcript-search) | Find what was said in any past session, on every connected host. |
+| <a href="https://paseo.sh/plugins/tomgrin10/transfer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transfer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transfer](https://paseo.sh/plugins/tomgrin10/transfer) | Copy or move a workspace to another host, with its history and conversations. |
+| <a href="https://paseo.sh/plugins/tomgrin10/vitals"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-vitals/main/assets/icon.png" width="32" height="32" alt=""></a> | [Vitals](https://paseo.sh/plugins/tomgrin10/vitals) | CPU, RAM and disk meters, and how much memory each agent uses. |
+
+<!-- prettier-ignore-end -->
+
+<!-- other-plugins:end -->
+
+## License
+
+[MIT](LICENSE) © 2026 Tom Gringauz. God Mode's license is in the same file.

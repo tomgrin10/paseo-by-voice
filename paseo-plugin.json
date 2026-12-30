@@ -2,6 +2,7 @@
   "id": "voice",
   "name": "Paseo by voice",
   "icon": "assets/icon.png",
-  "description": "Talk with one of your agents in the ChatGPT or Claude app.",
+  "description": "Talk with one of your agents in the ChatGPT or Claude app, when your hands are busy.",
+  "media": ["docs/media/voice-hero.png", "docs/media/voice-talk.gif", "docs/media/voice-setup.png", "docs/media/voice-counts.png", "docs/media/voice-reads.png"],
   "requirements": { "paseo": ">=0.23.0" }
 }

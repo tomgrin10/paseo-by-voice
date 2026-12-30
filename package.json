@@ -1,7 +1,7 @@
 {
   "name": "paseo-by-voice",
   "version": "0.1.0-beta.5",
-  "description": "Talk with one of your Paseo agents in the ChatGPT or Claude app.",
+  "description": "Talk with one of your Paseo agents in the ChatGPT or Claude app, when your hands are busy.",
   "type": "module",
   "license": "MIT",
   "author": "Tom Gringauz",
@@ -12,12 +12,13 @@
   "homepage": "https://github.com/tomgrin10/paseo-by-voice#readme",
   "bugs": "https://github.com/tomgrin10/paseo-by-voice/issues",
   "keywords": ["paseo", "paseo-plugin", "voice", "chatgpt", "claude"],
-  "files": ["paseo-plugin.json", "OVERVIEW.md", "assets/", "index.client.tsx", "index.server.ts", "client/", "server/", "shared/", "LICENSE", "README.md"],
+  "files": ["paseo-plugin.json", "OVERVIEW.md", "assets/", "index.client.tsx", "index.server.ts", "client/", "server/", "shared/", "LICENSE", "README.md", "docs/media/"],
   "scripts": {
     "relay": "node scripts/relay-modules.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 --experimental-strip-types tests/*.test.ts",
-    "verify": "npm run typecheck && npm test"
+    "readme:other-plugins": "node scripts/other-plugins/other-plugins.mjs",
+    "verify": "npm run typecheck && npm test && npm run readme:other-plugins -- --check"
   },
   "allowScripts": {
     "workerd": false
