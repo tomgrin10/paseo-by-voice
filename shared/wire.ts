@@ -70,6 +70,8 @@ export type FromRelay =
   /** Somebody asks something. The request itself comes only after "here", so none waits in a buffer for a computer that sleeps. */
   | { t: "ring"; id: number }
   | { t: "ask"; id: number; asked: Asked }
+  /** That answer came while somebody still waited for it, and was passed on. */
+  | { t: "got"; id: number }
   | { t: "bye"; why: "replaced" | "refused" | "old" };
 
 /** Said now and then while nothing else is: a frame of its own, which Cloudflare answers without waking the relay. */

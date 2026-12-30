@@ -22,7 +22,7 @@ Before you drive, open a conversation and ask Paseo something once. The app asks
 - It arrives in the chat marked as spoken, and the agent is told that it may be misheard and is never a permission: what others would see or can't be undone waits for your press in Paseo. Follow-up takes no spoken word for its own pull request buttons, but it doesn't stop an agent that runs `gh`, `npm` or a mail program itself.
 - Answers are kept short enough to be heard. The whole answer is in the chat.
 - Longer work: you hear at once that Paseo has it, and the answer when it is there.
-- When your computer is off, you hear that nothing was delivered. Nothing is kept for later. When the connection breaks on the way, you hear that nobody knows whether it arrived. If you then say the same words again, they aren't carried out twice.
+- When your computer is off, you hear that nothing was delivered. Nothing is kept for later. When the connection breaks on the way, you hear that nobody knows whether it arrived. If you then say the same words again, they aren't carried out twice. One case is left: if the app gives up at the very moment the answer arrives, nobody notices, and the same words run again.
 
 ## Who can read it
 - **OpenAI or Anthropic** hears you and gets what the chat answers. The chat can look up everything it can reach on your computer, so think about which one you pick.

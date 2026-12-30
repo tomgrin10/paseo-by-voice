@@ -42,7 +42,9 @@ test("an answer that isn't one, or for another number, isn't passed on", async (
   const { relay, line } = await setup(), a = await line(); await a.receive({ t: "keys", keys: ["k".repeat(43)] });
   const one = relay.ask(mcp()); await until("it rang", () => a.rings().length); const { id } = a.rings()[0] as { id: number };
   await a.receive({ t: "answer", id, answer: { status: 200, headers: {}, body: "early" } }); await a.receive({ t: "here", id }); await a.receive({ t: "answer", id: 99, answer: { status: 200, headers: {}, body: "other" } });
-  await a.receive({ t: "answer", id, answer: { status: "200", headers: {}, body: "" } }); assert.match((await one).body, /NOT known/);
+  await a.receive({ t: "answer", id, answer: { status: "200", headers: {}, body: "" } }); assert.match((await one).body, /NOT known/); assert.ok(!a.got.some(m => m.t === "got"), "nothing was passed on");
+  const two = relay.ask(mcp()); await until("it rang again", () => a.rings().length === 2); const next = (a.rings()[1] as { id: number }).id, answer = { status: 200, headers: {}, body: "x" };
+  await a.receive({ t: "here", id: next }); await a.receive({ t: "answer", id: next, answer }); await a.receive({ t: "answer", id: next, answer }); await two; assert.deepEqual(a.got.filter(m => m.t === "got"), [{ t: "got", id: next }], "only while somebody waited");
 });
 test("the computer says that the words came too late: NOT delivered", async () => {
   const { relay, line } = await setup(), a = await line(); await a.receive({ t: "keys", keys: ["k".repeat(43)] });

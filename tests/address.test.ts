@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Address } from "../server/relay/place.ts";
 import type { SocketLike } from "../server/relay/line.ts";
-import { HEARD_MS, LATE_MS, Line, type LineState } from "../server/relay/line.ts";
+import { LATE_MS, Line, type LineState } from "../server/relay/line.ts";
 import { makeKey, proof, PROTOCOL, publicKey, sign, type Answer, type FromComputer, type FromRelay } from "../shared/wire.ts";
 import { fakeCloudflare, TOKEN } from "./support/fake-cloudflare.ts";
 import { until } from "./support/until.ts";
@@ -53,22 +53,26 @@ test("while there is a line, only the line proves the address, and only once it 
 
 /** A relay that is right, and asks when the test says so. */
 async function honest(clock: { now: number }, ask: () => Promise<Answer>) {
-  const mine = await makeKey(), theirs = await makeKey(), got: FromComputer[] = [], on: Record<string, ((e: { data?: unknown }) => void)[]> = {}, say = (m: FromRelay) => on.message?.forEach(f => f({ data: JSON.stringify(m) })), sent: boolean[] = [];
-  const socket: SocketLike = { close: () => on.close?.forEach(f => f({})), addEventListener: (type, fn) => { (on[type] ??= []).push(fn); }, send: d => { if (d === "ping") return; const m = JSON.parse(d) as FromComputer; got.push(m);
+  const mine = await makeKey(), theirs = await makeKey(), got: FromComputer[] = [], on: Record<string, ((e: { data?: unknown }) => void)[]> = {}, say = (m: FromRelay) => on.message?.forEach(f => f({ data: JSON.stringify(m) })), sent: boolean[] = []; let closed = 0;
+  const socket: SocketLike = { close: () => { closed++; on.close?.forEach(f => f({})); }, addEventListener: (type, fn) => { (on[type] ??= []).push(fn); }, send: d => { if (d === "ping") return; const m = JSON.parse(d) as FromComputer; got.push(m);
     if (m.t === "hello") void sign(theirs, proof("relay", { relayKey: publicKey(theirs), computerKey: publicKey(mine), relayNonce: "0".repeat(64), computerNonce: m.nonce })).then(p => say({ t: "ready", proof: p })); } };
   const line = new Line({ open: () => { setTimeout(() => say({ t: "hello", v: PROTOCOL, nonce: "0".repeat(64), version: "1" }), 1); return socket; }, ask, sent: (_, ok) => sent.push(ok), keys: () => [], until: () => 0, now: () => clock.now });
   line.start({ url: "wss://x.example", relayKey: publicKey(theirs), key: mine }); await until("up", () => line.state === "connected");
   const words = (id: number) => say({ t: "ask", id, asked: { method: "POST", path: "/mcp", query: "", headers: {}, body: "" } }), about = (t: string, id: number) => got.some(m => m.t === t && "id" in m && m.id === id);
-  return { line, say, sent, words, about, ring: async (id: number) => { say({ t: "ring", id }); await until("here", () => about("here", id)); } };
+  return { line, say, sent, words, closed: () => closed, about, ring: async (id: number) => { say({ t: "ring", id }); await until("here", () => about("here", id)); } };
 }
 test("a request that comes long after here, twice or without a ring isn't carried out", async () => {
   const clock = { now: 1_900_000_000_000 }; let asked = 0; const r = await honest(clock, async () => { asked++; return { status: 200, headers: {}, body: "" }; });
   await r.ring(1); clock.now += LATE_MS + 1; r.words(1); await until("late", () => r.about("late", 1)); r.words(2); await until("never rang", () => r.about("late", 2)); assert.equal(asked, 0);
   await r.ring(3); clock.now += LATE_MS; r.words(3); await until("answered", () => r.about("answer", 3)); r.words(3); await until("twice", () => r.about("late", 3)); assert.equal(asked, 1); await r.line.stop();
 });
-test("an answer that the relay may not have waited for counts as not heard", async () => {
-  const clock = { now: 1_900_000_000_000 }; let took = HEARD_MS; const r = await honest(clock, async () => { clock.now += took; return { status: 200, headers: {}, body: "" }; });
-  await r.ring(1); r.words(1); await until("one", () => r.sent.length === 1); took++; await r.ring(2); r.words(2); await until("two", () => r.sent.length === 2); assert.deepEqual(r.sent, [true, false]); await r.line.stop();
+test("an answer counts as heard only once the relay says that it got it, and nobody who waits for that is cut off", async () => {
+  let go = () => {}; const r = await honest({ now: 1_900_000_000_000 }, () => new Promise(f => { go = () => f({ status: 200, headers: {}, body: "" }); }));
+  await r.ring(1); r.words(1); await until("asked", () => (r.line as any).asked.size === 1); r.line.anew(); assert.equal(r.closed(), 0, "being answered right now");
+  go(); await until("answered", () => r.about("answer", 1)); await until("done", () => (r.line as any).asked.size === 0); r.line.anew(); assert.equal(r.closed(), 0, "the answer is on its way"); assert.deepEqual(r.sent, []);
+  r.say({ t: "got", id: 9 }); r.say({ t: "got", id: 1 }); await until("got", () => r.sent.length === 1); assert.deepEqual(r.sent, [true]);
+  await r.ring(2); r.words(2); await until("asked", () => (r.line as any).asked.size === 1); go(); await until("answered", () => r.about("answer", 2)); await until("done", () => (r.line as any).asked.size === 0);
+  await r.line.stop(); assert.deepEqual(r.sent, [true, false], "the line ended without that word"); assert.equal(r.closed() > 0, true);
 });
 
 /** Takes everybody in, and can't prove who it is. */

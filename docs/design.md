@@ -20,7 +20,8 @@ The message id is a plain UUID, as other plugins have: never one that says a per
 - A call is held for up to 40 seconds. After that the app hears "working on it" and asks again with `hear_from_paseo`, about four minutes in all. Later answers come first the next time something is said.
 - An answer belongs to the connection that asked. It goes out only when everything asked in that turn came from there; otherwise the app hears that it's done and the answer is in Paseo.
 - At most 700 characters go out, without links, code or tables (`server/words.ts`). Of a longer answer only the first 20,000 characters are looked at.
-- The same words again are held back while the first call is open, or as long as the app may not know that they arrived, also when the work is over by then: the app hears its answer instead. The words themselves aren't on disk, so after a restart they are read from the chat. What the chat doesn't show yet could be the same, so nothing is sent until it does.
+- The same words again are held back while the first call is open, or as long as the app may not know that they arrived, also when the work is over by then: the app hears its answer instead. The app knows it once it goes on: it asks for the answer, or says something else. The words themselves aren't on disk, so after a restart they are read from the chat. If they aren't found there, the app hears once that nobody can tell whether it was the same, and nothing is sent.
+- **Known limit:** an app that gives up just before a finished answer gets there didn't hear it, and nothing shows that here. Then the same words run again. How long ChatGPT and Claude really wait has to be looked at in the first real try.
 - Right before sending it is looked at once more: somebody may have disconnected, chosen another chat, or the computer may have slept.
 - At most ten things a minute and three waiting.
 - A question that needs the person's OK is told, and can only be answered in Paseo.

@@ -7,7 +7,7 @@ export type Place = { url: string; relayKey: string; key: Jwk };
 export type LineState = "off" | "connecting" | "connected" | "replaced" | "refused" | "old";
 export type LineOptions = {
   ask: (asked: Asked, id: number) => Promise<Answer>;
-  /** The answer went out, or the line was gone by then. */
+  /** The relay said that it passed the answer on, or it didn't. */
   sent: (id: number, ok: boolean) => void;
   /** What the relay has to know anew after each connection. */
   keys: () => string[]; until: () => number;
@@ -17,13 +17,15 @@ export type LineOptions = {
 const PING_MS = 30_000, HELLO_MS = 15_000, AT_ONCE = 30, MAX_FRAME = 1024 * 1024;
 /** After "here" the request comes at once. Later, the computer slept or the line hung, and nobody waits for it any more. */
 export const LATE_MS = 10_000;
-/** The relay waits 50 seconds for an answer. One that goes out later than this may not have been heard. */
-export const HEARD_MS = 45_000;
+/** The relay says at once that it got an answer. A dead line takes one without a word, so nothing else counts. */
+const GOT_MS = 10_000;
 
 export class Line {
   private readonly o: LineOptions;
   private at: Place | null = null; private running = false; private loop: Promise<void> | null = null; private socket: SocketLike | null = null; private ready = false;
   private failures = 0; private wakeUp: (() => void) | null = null; private said = { keys: "", until: -1 }; private heard = -1; private readonly hearing = new Set<() => void>(); private next = 1; private readonly asked = new Set<Promise<void>>();
+  /** Answers that went out, by the relay's number, until it says that it got them. */
+  private readonly out = new Map<number, (ok: boolean) => void>();
   state: LineState = "off";
   constructor(o: LineOptions) { this.o = o; }
 
@@ -32,7 +34,7 @@ export class Line {
   /** The person wants it here again, after another computer took it; or simply sooner. */
   wake(): void { this.failures = 0; if (this.state === "replaced" || this.state === "refused" || this.state === "old") this.to("connecting"); this.wakeUp?.(); }
   /** Connects anew, unless somebody is being answered right now. */
-  anew(): void { if (!this.asked.size) this.drop(); }
+  anew(): void { if (!this.asked.size && !this.out.size) this.drop(); }
   /** The keys and Connect, as far as the relay doesn't know them yet. Before an answer that has a new key in it. */
   tell(): void {
     if (!this.ready) return;
@@ -57,7 +59,7 @@ export class Line {
 
   private async go(): Promise<void> {
     while (this.running) {
-      const ended = await this.session();
+      const ended = await this.session(); for (const said of [...this.out.values()]) said(false);
       this.ready = false; this.socket = null; this.said = { keys: "", until: -1 }; this.heard = -1;
       if (!this.running) break;
       if (ended === "replaced" || ended === "refused" || ended === "old") {
@@ -100,11 +102,12 @@ export class Line {
           return;
         }
         if (m.t === "open") { this.heard = m.until; for (const go of this.hearing) go(); return; }
+        if (m.t === "got") return this.out.get(m.id)?.(true);
         if (m.t === "ring" && Number.isSafeInteger(m.id)) { for (const [id, at] of here) if (now() - at > LATE_MS) here.delete(id); here.set(m.id, now()); return this.send({ t: "here", id: m.id }); }
         if (m.t === "ask" && Number.isSafeInteger(m.id)) {
           const at = here.get(m.id); here.delete(m.id);
           if (at === undefined || now() - at > LATE_MS) return this.send({ t: "late", id: m.id });
-          const run: Promise<void> = this.answer(m.id, m.asked, socket, at).finally(() => this.asked.delete(run)); this.asked.add(run);
+          const run: Promise<void> = this.answer(m.id, m.asked, socket).finally(() => this.asked.delete(run)); this.asked.add(run);
         }
       };
       socket.addEventListener("message", ev => { alive = true; if (ev.data === PONG) return; const data = String(ev.data); turn = turn.then(() => data.length > MAX_FRAME ? end("closed") : take(JSON.parse(data) as FromRelay)).catch(() => end("closed")); });
@@ -112,16 +115,17 @@ export class Line {
       socket.addEventListener("error", () => end("closed"));
     });
   }
-  private async answer(theirs: number, asked: Asked, socket: SocketLike, at: number): Promise<void> {
+  private async answer(theirs: number, asked: Asked, socket: SocketLike): Promise<void> {
     const id = this.next++; let a: Answer;
     try {
       if (this.asked.size >= AT_ONCE) a = { status: 503, headers: {}, body: "" };
       else a = await this.o.ask(clean(asked), id);
     } catch (e) { this.o.log?.(`a request failed: ${(e as Error).name}`); a = { status: 500, headers: {}, body: "" }; }
-    let ok = false;
     // On the line it came by: another one doesn't know this number.
-    try { if (this.socket === socket && this.ready) { this.tell(); this.send({ t: "answer", id: theirs, answer: a }); ok = (this.o.now ?? Date.now)() - at <= HEARD_MS; } } catch { /* gone */ }
-    this.o.sent(id, ok);
+    if (this.socket !== socket || !this.ready) return this.o.sent(id, false);
+    const timer = setTimeout(() => said(false), GOT_MS), said = (ok: boolean) => { if (!this.out.delete(theirs)) return; clearTimeout(timer); this.o.sent(id, ok); };
+    this.out.set(theirs, said);
+    try { this.tell(); this.send({ t: "answer", id: theirs, answer: a }); } catch { said(false); }
   }
 }
 /** Only what a request may have, whatever the relay says. */

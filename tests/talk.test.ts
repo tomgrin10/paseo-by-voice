@@ -70,7 +70,8 @@ test("the same words again run once while the first call is open or its end is u
   const s = await setup(t, { holdMs: 300 }), first = s.tell("Start the report"), second = s.tell("start the report!");
   assert.match(await second, /^The same words are being worked on already/); await first;
   assert.equal(s.x.sent.length, 1);
-  await s.tell("Start the report"); assert.equal(s.x.sent.length, 2, "it was heard, so it is meant again");
+  await s.tell("Start the report"); assert.equal(s.x.sent.length, 1, "the app may have given up before it heard that it arrived");
+  await s.hear(); await s.tell("Start the report"); assert.equal(s.x.sent.length, 2, "it asked for the answer, so it is meant again");
   await s.tell("Order the sign", "a", false); await s.tell("Order the sign"); assert.equal(s.x.sent.length, 3, "nobody knows whether they heard that it arrived");
 });
 test("the answer got lost and the work is over: the same words bring the answer, not the work again", async t => {
@@ -78,6 +79,19 @@ test("the answer got lost and the work is over: the same words bring the answer,
   const again = await s.tell("Order the sign"); assert.match(again, /had already arrived/); assert.match(again, /Ordered/); assert.equal(s.x.sent.length, 1);
   await s.tell("Order the sign"); assert.equal(s.x.sent.length, 2, "they heard it, so now it is meant again");
 });
+test("the app only asks for news: that doesn't show that it heard what never got through", async t => {
+  const s = await setup(t); await s.tell("Order the sign", "a", false); await s.hear(); assert.match(await s.tell("Order the sign"), /being worked on/); assert.equal(s.x.sent.length, 1);
+  s.x.fail = 9; assert.equal(await s.tell("Order the flag"), SAYS.unsure); const { id } = (s.talk as any).said.at(-1); await s.hear(); s.x.fail = 0; await s.tell("Order the flag"); assert.equal(s.x.sent.at(-1)!.id, id, "the same id");
+});
+test("the app says something else: so it heard that the first arrived", async t => {
+  const s = await setup(t); await s.tell("Order the sign"); await s.tell("And the flag"); await s.tell("Order the sign"); assert.equal(s.x.sent.length, 3);
+});
+for (const [what, change] of [["the chat can't be read for a moment", (c: any) => { const real = c.turns; let n = 0; c.turns = async (id: string) => { if (!n++) throw new Error("away"); return real(id); }; }], ["its turn is older than what is read", (_: any, x: any) => { x.all.set("assistant", []); }]] as const)
+  test(`after a restart ${what}: said once that nobody can tell, and only then sent`, async t => {
+    const s = await setup(t); await s.tell("Order the sign", "a", false); await s.answers("Ordered."); await s.talk.stop(); s.again(); change((s.talk as any).o.chats, s.x);
+    assert.equal(await s.tell("Order the sign", "a", false), SAYS.before); (s.x.all.get("assistant") as unknown[]).length = 0; assert.equal(await s.tell("Order the sign"), SAYS.before, "the first time wasn't heard"); assert.equal(s.x.sent.length, 1);
+    assert.match(await s.tell("Order the sign"), /Paseo is working on it/); assert.equal(s.x.sent.length, 2);
+  });
 test("the same after a restart: the chat knows the words, and the disk doesn't", async t => {
   const s = await setup(t); await s.tell("Order the sign", "a", false); const turn = s.x.begin("assistant", [s.x.sent[0]!.id]);
   await s.talk.stop(); s.again(); assert.match(await s.tell("order the sign!", "a", false), /being worked on already/);
@@ -87,6 +101,7 @@ test("the same after a restart: the chat knows the words, and the disk doesn't",
 test("after a restart, something that the chat doesn't show yet: nothing is sent that could be the same", async t => {
   const s = await setup(t); await s.tell("Order the sign", "a", false); s.x.info.get("assistant")!.idle = false; await s.talk.stop(); s.again();
   assert.equal(await s.tell("Order the sign"), SAYS.before); assert.equal(await s.tell("Hello", "b"), SAYS.working, "another connection isn't held up"); assert.equal(s.x.sent.length, 2);
+  assert.equal(await s.tell("Order the sign"), SAYS.working, "said once"); assert.equal(s.x.sent.length, 3);
 });
 test("Paseo never said that it took it: the same words go out once more under the same id", async t => {
   const s = await setup(t); s.x.fail = 9; assert.equal(await s.tell("Order the sign"), SAYS.unsure); s.x.fail = 0;

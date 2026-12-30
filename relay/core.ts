@@ -121,7 +121,11 @@ export class Relay {
         } else if (m.t === "late" && w.handed) w.done("asleep");
         else if (m.t === "answer" && w.handed) {
           const a = m.answer;
-          if (a && Number.isInteger(a.status) && a.status >= 200 && a.status <= 599 && typeof a.body === "string" && a.headers && typeof a.headers === "object") w.done(a); else w.done("unknown");
+          if (a && Number.isInteger(a.status) && a.status >= 200 && a.status <= 599 && typeof a.body === "string" && a.headers && typeof a.headers === "object") {
+            w.done(a);
+            // Right after it, so the computer knows before the next request rings.
+            try { wire.send({ t: "got", id: m.id }); } catch { this.drop(line); }
+          } else w.done("unknown");
         }
       },
       closed: () => { over(); this.drop(line); },
