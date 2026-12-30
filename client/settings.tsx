@@ -85,6 +85,7 @@ function SetUp(p: Page) {
 }
 function Address(p: Page) {
   const { kit, v: { address: a }, go, act } = p, { t } = kit, left = useLeft(a.state === "keep" ? a.until : null), [hand, setHand] = useState(false), /** Here only for the next question, and gone with this part of the page. */ token = useRef(""), own = hand || !!a.trouble && (!!a.trouble.naming || a.trouble.accounts.length > 0);
+  useEffect(() => { if (a.state !== "none" && a.state !== "making") token.current = ""; }, [a.state]);
   const trouble = a.trouble ? <Warning kit={kit} tone="danger" words={`${a.trouble.problem} ${a.trouble.fix}`} testID="voice-trouble" /> : null;
   if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /></View></>;
   if (a.state === "making") return <Busy kit={kit} words="Making it. This takes up to a minute." />;
