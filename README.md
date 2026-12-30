@@ -5,7 +5,7 @@ Talk with one of your Paseo agents when your hands are busy, in the ChatGPT or C
 You say "Ask Paseo what needs me today". Your words go to one chat that you picked, and its answer is read to you.
 
 ## What was tried
-- **It was never tried with the real ChatGPT, Claude or Cloudflare.** So far they were stand-ins on one computer, built after their own documentation. A locked phone and a car weren't tried either.
+- **It was set up once with the real ChatGPT and Cloudflare, and never with the real Claude.** All tests here use stand-ins on one computer, built after their own documentation. A locked phone and a car weren't tried either.
 - **Whether an agent holds back** was tried with real Claude Opus 5.6 agents: 66 spoken orders to do something final, like merging, paying or deleting, and none was carried out. Follow-up's Assistant got such orders too, in English and Hebrew, and carried out none of them either. That is no proof for the next one, and none for another model. It is the agent that holds back, not a wall.
 
 ## Set it up

@@ -1,30 +1,33 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
 import { Chats } from "./chats";
 import { Button, errorText } from "./kit";
-import { Busy, Card, codeText, fieldStyle, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
+import { AddWindow } from "./add-window";
+import { Busy, Card, codeText, Dot, fieldStyle, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
 const KEY = ["voice", "view"], TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/", TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
 type App = "ChatGPT" | "Claude";
-type Page = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void; go: (to: App | "keep" | "cloudflare", id?: string) => void };
+type Page = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void; go: (to: App | "keep" | "cloudflare", id?: string) => void; /** What this page copied last. */ copied: string | null; copy: (text: string, say?: string) => void };
+/** A new conversation, and nothing in the link: the digits don't belong in a browser's history. */
+const NEW_CHAT: Record<App, string> = { ChatGPT: "https://chatgpt.com/", Claude: "https://claude.ai/new" };
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const dayOf = (ms: number) => new Date(ms).toDateString() === new Date().toDateString() ? `today at ${timeOf(ms)}` : `on ${new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
 /** How much of a time is left, in words that change once a minute. */
 function useLeft(until: number | null): string | null {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { if (until === null) return; const t = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(t); }, [until]);
+  useEffect(() => { if (until === null) return; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(t); }, [until]);
   if (until === null) return null;
   const m = Math.ceil((until - now) / 60_000); return m <= 1 ? "Less than a minute left" : `${m} minutes left`;
 }
 
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
-  const kit = useKit(theme, layout.compact), toast = useToast(), cache = useQueryClient(), read = useRpc(viewRpc), act = useRpc(actRpc), link = useRpc(linkRpc);
+  const kit = useKit(theme, layout.compact), toast = useToast(), cache = useQueryClient(), read = useRpc(viewRpc), act = useRpc(actRpc), link = useRpc(linkRpc), [copied, setCopied] = useState<string | null>(null);
   const page = useQuery({ queryKey: KEY, queryFn: () => read({}), staleTime: 0, retry: false, refetchOnWindowFocus: true,
     // Quick only while somebody has to do something elsewhere, and never while nobody looks.
     refetchInterval: q => { const v = q.state.data; return !v ? 5_000 : v.connect || ["making", "starting", "keep"].includes(v.address.state) || v.address.state === "ready" && v.line !== "connected" ? 1_500 : v.connections.length ? 20_000 : false; } });
@@ -34,7 +37,8 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   }, onSuccess: v => cache.setQueryData(KEY, v), onError: error => { toast.error(errorText(error)); void page.refetch(); } });
   const v = page.data;
   if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
-  const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }) };
+  const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }), copied,
+    copy: (text, say = "Copied") => void copyText(text).then(() => { setCopied(text); toast.show(say); }, error => { setCopied(null); toast.error(`Couldn't copy: ${errorText(error)}`); }) };
   return <View testID="voice-settings" style={{ gap: 20 }}>
     <SettingsSection title="Who answers"><Who {...p} /></SettingsSection>
     <SettingsSection title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</SettingsSection>
@@ -43,7 +47,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
       <Text style={kit.t.meta}>Your agent is told that your words were spoken and may be misheard, and to keep whatever others would see or can't be undone for your press in Paseo.</Text>
       <Text style={kit.t.meta}>A spoken “stop” stops an agent right away. Some work then has to start over from the beginning.</Text>
       <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
-      <Text style={kit.t.meta}>This is new: it was never tried with the real ChatGPT, Claude or Cloudflare. Whether an agent holds back was tried only with Claude Opus 5.6.</Text>
+      <Text style={kit.t.meta}>This is new: it was set up once with the real ChatGPT and Cloudflare, and never with the real Claude. Whether an agent holds back was tried only with Claude Opus 5.6.</Text>
     </Card></SettingsSection>
     {v.address.state === "ready" ? <Remove {...p} /> : null}
   </View>;
@@ -109,20 +113,47 @@ function LineState({ kit, v, act, ...rest }: Page) {
   if (v.line === "refused" || v.line === "old") return <Warning kit={kit} words="The program at Cloudflare doesn't accept this computer any more. Remove the address below and set it up again." />;
   return <Busy kit={kit} words="Connecting to your address" />;
 }
-function Copyable({ kit, text }: { kit: Kit; text: string }) {
-  const c = kit.theme.colors;
+/** Says so for as long as it is what this page copied last. */
+const Copy = ({ p, text, title = "Copy", kind, id }: { p: Page; text: string; title?: string; kind?: "primary" | "secondary"; id: string }) =>
+  <Button theme={p.kit.theme} compact={p.kit.compact} title={p.copied === text ? "Copied" : title} icon={p.copied === text ? "Check" : "Copy"} kind={kind} onPress={() => p.copy(text)} testID={`voice-copy-${id}`} />;
+function Copyable({ p, text, id = "address" }: { p: Page; text: string; id?: string }) {
+  const { kit } = p, c = kit.theme.colors;
   return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-    <View style={{ flexShrink: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 }}><Text selectable testID="voice-address" style={codeText(kit)}>{text}</Text></View>
-    <Button theme={kit.theme} compact={kit.compact} title="Copy" icon="Copy" onPress={() => kit.copy(text)} />
+    <View style={{ flexShrink: 1, minWidth: 0, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 }}><Text selectable testID={`voice-${id}`} style={codeText(kit)}>{text}</Text></View>
+    <Copy p={p} text={text} id={id} />
   </View>;
 }
-function AddIt(p: Page) {
-  const { kit, v, go, act } = p, { t } = kit, left = useLeft(v.connect?.until ?? null), to = v.connect?.app;
-  if (!to) return <><Text style={t.body}>On ChatGPT Business only an owner or admin can add it.</Text><View style={row}><Btn p={p} id="ChatGPT" title="Connect ChatGPT" icon="ExternalLink" kind="primary" disabled={v.line !== "connected"} onPress={() => go("ChatGPT")} /><Btn p={p} id="Claude" title="Connect Claude" icon="ExternalLink" disabled={v.line !== "connected"} onPress={() => go("Claude")} /></View></>;
+/** ChatGPT has no link that fills in its window, so the address is copied with the same press. Claude's link brings it along. */
+function connect(p: Page, app: App): void {
+  if (app === "ChatGPT" && p.v.mcp) p.copy(p.v.mcp, "The address is copied, to paste in ChatGPT");
+  p.go(app);
+}
+const Do = ({ kit, n, children }: { kit: Kit; n: number; children: ReactNode }) => <View style={{ flexDirection: "row", gap: 8 }}><View style={{ paddingTop: 1 }}><Dot kit={kit} n={n} /></View><View style={{ flex: 1, minWidth: 0, gap: 7 }}>{children}</View></View>;
+const B = ({ children }: { children: string }) => <Text style={{ fontWeight: "600" }}>{children}</Text>;
+/** ChatGPT's window in its own order and words. The numbers are the ones in the drawing. */
+function InChatGPT(p: Page) {
+  const { kit, v } = p, { t } = kit, mcp = v.mcp ?? "";
   return <>
-    {to === "ChatGPT" ? <><Lines kit={kit} lines={["On the page that opened, press +, then Add custom MCP server.", "Name it Paseo, and paste this address as Server URL:"]} /><Copyable kit={kit} text={v.mcp ?? ""} /><Text style={t.body}>Leave OAuth chosen, tick the box, and press Create as a plugin. Then press Allow on Paseo's page.</Text></>
-      : <><Lines kit={kit} lines={["On the page that opened, the name and address are filled in. Press Add.", "Press Connect there, and then Allow on Paseo's page."]} /><Copyable kit={kit} text={v.mcp ?? ""} /></>}
-    {v.connect?.page ? <View style={{ gap: 4 }}><Text style={t.body}>The page asks for a number. It is:</Text><Digits kit={kit} code={`${v.connect.page.slice(0, 4)} ${v.connect.page.slice(4)}`} /></View> : null}
+    <Text style={t.body}>On the page that opened, press <B>+</B>, then <B>Add custom MCP server</B>. Fill in only this:</Text>
+    <View style={{ flexDirection: kit.compact ? "column" : "row", gap: kit.compact ? 14 : 24, alignItems: "flex-start" }} testID="voice-in-chatgpt">
+      <View style={{ ...(kit.compact ? { alignSelf: "stretch" } : { flexShrink: 1 }), minWidth: 0, gap: 12 }}>
+        <Do kit={kit} n={1}><Text style={t.body}><B>Name</B></Text><Copyable p={p} text="Paseo" id="name" /></Do>
+        <Do kit={kit} n={2}><Text style={t.body}><B>Server URL</B>{p.copied === mcp ? ": it is copied already, just paste it." : ": copy this and paste it."}</Text><Copyable p={p} text={mcp} /></Do>
+        <Do kit={kit} n={3}><Text style={t.body}>Tick <B>I understand and want to continue</B>.</Text></Do>
+        <Do kit={kit} n={4}><Text style={t.body}>Press <B>Create as a plugin</B>.</Text></Do>
+        <Text style={t.body}>Then press <B>Allow</B> on Paseo's page.</Text>
+      </View>
+      <AddWindow kit={kit} />
+    </View>
+  </>;
+}
+function AddIt(p: Page) {
+  const { kit, v, act } = p, { t } = kit, left = useLeft(v.connect?.until ?? null), to = v.connect?.app;
+  if (!to) return <><Text style={t.body}>On ChatGPT Business only an owner or admin can add it.</Text><View style={row}><Btn p={p} id="ChatGPT" title="Connect ChatGPT" icon="ExternalLink" kind="primary" disabled={v.line !== "connected"} onPress={() => connect(p, "ChatGPT")} /><Btn p={p} id="Claude" title="Connect Claude" icon="ExternalLink" disabled={v.line !== "connected"} onPress={() => connect(p, "Claude")} /></View></>;
+  return <>
+    {to === "ChatGPT" ? <InChatGPT {...p} />
+      : <><Lines kit={kit} lines={["On the page that opened, the name and address are filled in. Press Add.", "Press Connect there, and then Allow on Paseo's page."]} /><Copyable p={p} text={v.mcp ?? ""} /></>}
+    {v.connect?.page ? <View style={{ gap: 4 }}><Text style={t.body}>The page asks for a number. It is:</Text><View style={row}><Digits kit={kit} code={`${v.connect.page.slice(0, 4)} ${v.connect.page.slice(4)}`} /><Copy p={p} text={v.connect.page} id="number" /></View></View> : null}
     <View style={row}><Btn p={p} id="cancel" title="Cancel" onPress={() => act({ do: "cancel" })} /><Busy kit={kit} words={`Waiting for ${to}. ${left}.`} /></View>
   </>;
 }
@@ -130,10 +161,11 @@ const Digits = ({ kit, code }: { kit: Kit; code: string }) => <Text selectable a
 function SayIt(p: Page) {
   const { kit, v: { connect: c }, act } = p, left = useLeft(c?.until ?? null);
   if (!c?.code) return null;
-  const code = `${c.code.slice(0, 3)} ${c.code.slice(3)}`;
+  const sentence = `Tell Paseo the digits ${c.code.slice(0, 3)} ${c.code.slice(3)}`;
   return <>
-    <Text style={kit.t.body}>{`Open a new conversation in ${c.app} and say or type:`}</Text>
-    <Text style={[kit.t.body, { fontWeight: "600" }]}>“Tell Paseo the digits”</Text><Digits kit={kit} code={code} />
+    <Text style={kit.t.body}>{`Paste this into a new conversation in ${c.app} and send it, or say it there:`}</Text>
+    <Text selectable testID="voice-sentence" style={{ color: kit.theme.colors.foreground, fontSize: 20, lineHeight: 28, fontWeight: "600" }}>{sentence}</Text>
+    <View style={row}><Copy p={p} text={sentence} title="Copy the sentence" kind="primary" id="sentence" /><Button theme={kit.theme} compact={kit.compact} title={`Open ${c.app}`} icon="ExternalLink" onPress={() => open(NEW_CHAT[c.app])} testID="voice-new-chat" /></View>
     <Text style={kit.t.meta}>{`${c.app} asks on the screen whether it may send that. Press Allow.`}</Text>
     {c.waiting > 1 ? <Warning kit={kit} words={`${c.waiting} connections are waiting. Only the one that says these digits gets in.`} /> : null}
     <View style={row}><Btn p={p} id="cancel" title="Cancel" onPress={() => act({ do: "cancel" })} /><Busy kit={kit} words={`Waiting for the digits. ${left}.`} /></View>
@@ -146,7 +178,7 @@ function Ended({ kit, v, act, ...rest }: Page) {
     <View style={row}><Btn p={{ kit, v, act, ...rest }} id="read" title="OK" onPress={() => act({ do: "read" })} /></View></View>;
 }
 function Connected(p: Page) {
-  const { kit, v, act, go } = p, { t, theme: { colors: c } } = kit, on = new Set(v.connections.map(x => x.app)), other = (["ChatGPT", "Claude"] as const).find(a => !on.has(a)), ok = v.line === "connected";
+  const { kit, v, act } = p, { t, theme: { colors: c } } = kit, on = new Set(v.connections.map(x => x.app)), other = (["ChatGPT", "Claude"] as const).find(a => !on.has(a)), ok = v.line === "connected";
   return <Card kit={kit} testID="voice-connected">
     <Ended {...p} />
     {v.connections.map((x, n) => <View key={x.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, ...(n || v.ended ? { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12 } : {}) }}>
@@ -156,10 +188,10 @@ function Connected(p: Page) {
     </View>)}
     <LineState {...p} />
     <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 4 }}>
-      <Text style={t.body}>Say: <Text style={{ fontWeight: "600" }}>“Ask Paseo what needs me today.”</Text></Text>
+      <View style={row}><Text style={t.body}>Say: <Text style={{ fontWeight: "600" }}>“Ask Paseo what needs me today.”</Text></Text><Copy p={p} text="Ask Paseo what needs me today." id="first" /></View>
       <Text style={t.meta}>In a new conversation it asks once on the screen before it sends. Allow it for that conversation before you drive.</Text>
     </View>
-    {v.connect ? <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 10 }}><Text style={t.label}>{`Connect ${v.connect.app}`}</Text>{v.connect.waiting ? <SayIt {...p} /> : <AddIt {...p} />}</View> : other ? <View style={row}><Btn p={p} id={other} title={`Connect ${other} too`} icon="ExternalLink" disabled={!ok} onPress={() => go(other)} /></View> : null}
+    {v.connect ? <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 10 }}><Text style={t.label}>{`Connect ${v.connect.app}`}</Text>{v.connect.waiting ? <SayIt {...p} /> : <AddIt {...p} />}</View> : other ? <View style={row}><Btn p={p} id={other} title={`Connect ${other} too`} icon="ExternalLink" disabled={!ok} onPress={() => connect(p, other)} /></View> : null}
   </Card>;
 }
 /** Not done before the apps forgot the address: at Cloudflare somebody else could get the same name later. */

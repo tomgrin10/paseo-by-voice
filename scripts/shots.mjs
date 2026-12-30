@@ -64,6 +64,7 @@ try {
   const pages = [], opened = [];
   for (const [name, viewport, colorScheme, scale] of [["1440-light", { width: 1440, height: 1000 }, "light", 1], ["1440-dark", { width: 1440, height: 1000 }, "dark", 1], ["phone-light", { width: 390, height: 844 }, "light", 2], ["phone-dark", { width: 390, height: 844 }, "dark", 2], ["2560-light", { width: 2560, height: 1300 }, "light", 1], ["2560-dark", { width: 2560, height: 1300 }, "dark", 1]]) {
     const context = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: scale, reducedMotion: "reduce" });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     // Never a page outside this computer.
     await context.route(u => !["127.0.0.1", "localhost"].includes(u.hostname), r => { opened.push(r.request().url()); return r.abort(); });
     await context.addInitScript(theme => { try { localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" })); localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme })); } catch { /* none */ } }, colorScheme);
@@ -116,6 +117,13 @@ try {
   await shot("11-connect", ["voice-setup"]);
   // An app connects.
   const origin = (await view()).mcp.replace(/\/mcp$/, ""); let place = 1;
+  // The button itself: it copies the address, and the page says what to do with it.
+  const pasted = () => pages[0].page.evaluate(() => navigator.clipboard.readText());
+  // All six see the button before the first one presses it: they share one Paseo.
+  let ready = 0, all; const everybody = new Promise(r => { all = r; });
+  await shot("12-add-in-chatgpt", ["voice-in-chatgpt"], async (_p, id) => { await id("voice-ChatGPT").waitFor(); if (++ready === pages.length) all(); await everybody; await id("voice-ChatGPT").click(); await id("voice-in-chatgpt").waitFor(); });
+  check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));
+  await act({ do: "cancel" });
   const from = () => { const ip = `192.0.2.${place++}`; return (path, o = {}) => fetch(`${cf.here(`${origin}/`).replace(/\/$/, "")}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
   const web = [];
   const signIn = async (app, waiting) => {
@@ -124,11 +132,13 @@ try {
     await a.register(); const html = await (await b.get(a.page())).text(); web.push(html);
     const allowed = await b.send({ page: pageOf(html), allow: "1" }); if ((await a.take(allowed.headers.get("location"))).status !== 200) throw new Error("no key"); return a;
   };
-  const gpt = await signIn("ChatGPT", () => shot("12-add-in-chatgpt", ["voice-setup"]));
-  await shot("13-say-the-digits", ["voice-setup"]);
+  const gpt = await signIn("ChatGPT", () => shot("12b-came-back-later", ["voice-in-chatgpt"]));
+  await shot("13-say-the-digits", ["voice-sentence", "voice-copy-sentence"]);
+  await pages[0].page.getByTestId("voice-copy-sentence").click(); await until("it is copied", async () => /digits/.test(await pasted())); const sentence = await pasted();
   check("before the digits nothing reaches the chat", /six digits/.test(await gpt.tell("What needs me today?")));
   const digits = async () => (await view()).connect.code;
-  check("the digits let it in", /^Connected\./.test(await gpt.tell(`the digits are ${await digits()}`)));
+  check("the copied sentence has the digits", sentence.replace(/\D/g, "") === await digits() && /^Tell Paseo the digits \d{3} \d{3}$/.test(sentence));
+  check("and sent as it was copied it lets the app in", /^Connected\./.test(await gpt.tell(sentence)));
   await shot("14-connected", ["voice-connected"]);
   // The page that asks for the number, opened by a browser that Settings doesn't know.
   { await link("Claude"); const go = from(), b = cookies(go), a = assistant(go, origin, "Claude"); await a.register(); web.push(await (await b.get(a.page())).text()); await until("the number", async () => (await view()).connect?.page); await shot("15-number-for-the-page", ["voice-connected"]); await act({ do: "cancel" }); }
@@ -161,6 +171,7 @@ try {
   await cli("plugin", "disable", "voice"); await sleep(1_000); const off = await gpt.tell("What needs me today?"); check("the plugin is off: not delivered, and nothing is kept", /NOT delivered/.test(off), off);
   await cli("plugin", "enable", "voice"); await until("the line again", async () => (await view()).line === "connected", 60_000);
   await act({ do: "remove", gone: true }); const end = await view(); check("removed: no line, no address, nobody connected", end.line === "off" && end.mcp === null && !end.connections.length);
+  console.log("times", await fs.readFile(join(home, "plugin-data", "voice", "times.json"), "utf8").catch(String));
   check("what the files keep has no word that was said", !await exec("grep", ["-rlE", "shop sign|price page|needs me today", join(home, "plugin-data", "voice")]).then(r => r.stdout.trim(), () => ""));
   await fs.writeFile(join(out, "opened.json"), JSON.stringify([...new Set(opened)], null, 1));
 } catch (error) { check("the run", false, String(error?.stack ?? error)); } finally {

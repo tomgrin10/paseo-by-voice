@@ -23,6 +23,7 @@ The message id is a plain UUID, as other plugins have: never one that says a per
 - The same words again are held back while the first call is open, or as long as the app may not know that they arrived, also when the work is over by then: the app hears its answer instead. The app knows it once it goes on: it asks for the answer, or says something else. The words themselves aren't on disk, so after a restart they are read from the chat. If they aren't found there, the app hears once that nobody can tell whether it was the same, and nothing is sent.
 - **Known limit:** an app that gives up just before a finished answer gets there didn't hear it, and nothing shows that here. Then the same words run again. How long ChatGPT and Claude really wait has to be looked at in the first real try.
 - Right before sending it is looked at once more: somebody may have disconnected, chosen another chat, or the computer may have slept.
+- `times.json` keeps the last 100 calls as numbers, to see where time goes: when each came, and after how many milliseconds Paseo had the words, the turn was over, the reply was ready and the relay confirmed it. No words, no ids.
 - At most ten things a minute and three waiting.
 - A question that needs the person's OK is told, and can only be answered in Paseo.
 

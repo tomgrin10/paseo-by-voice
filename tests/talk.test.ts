@@ -9,7 +9,7 @@ import { until } from "./support/until.ts";
 
 async function setup(t: TestContext, o: { holdMs?: number; now?: () => number; ids?: string[] } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "voice-talk-")), file = join(folder, "waiting.json"), chat = fakeChats(o.ids), x = chat.x; let chosen: string | null = "assistant", call = 0; const passed: string[] = [];
-  const make = () => new Talk({ file, chats: chat.chats, chosen: () => chosen, holdMs: o.holdMs ?? 150, now: o.now, onPassed: (agent, app) => passed.push(`${agent} ${app}`) });
+  const make = () => new Talk({ file, times: join(folder, "times.json"), chats: chat.chats, chosen: () => chosen, holdMs: o.holdMs ?? 150, now: o.now, onPassed: (agent, app) => passed.push(`${agent} ${app}`) });
   const s = { file, x, passed, talk: make(), again: () => { s.talk = make(); }, choose: (id: string | null) => { chosen = id; },
     tell: async (words: string, who = "a", arrives = true) => { const id = ++call, r = await s.talk.tell(who, "ChatGPT", words, id); s.talk.sent(id, arrives); return r.text; },
     hear: async (who = "a", arrives = true) => { const id = ++call, r = await s.talk.hear(who, id); s.talk.sent(id, arrives); return r.text; },
@@ -19,6 +19,14 @@ async function setup(t: TestContext, o: { holdMs?: number; now?: () => number; i
   return s;
 }
 
+test("when each call came and got its answer is kept, in numbers only, and also when the answer was lost on the way", async t => {
+  let now = 1_000_000; const s = await setup(t, { holdMs: 60_000, now: () => now }), read = async () => JSON.parse(await readFile(join(s.file, "../times.json"), "utf8")) as { calls: Record<string, unknown>[] };
+  const told = s.tell("What needs me today?", "a", false); await until("it was sent", () => s.x.sent.length); now += 9_000; await s.answers("The price page."); await told;
+  now += 500; assert.match(await s.hear(), /price page/);
+  await until("both are kept", async () => (await read().catch(() => null))?.calls.length === 2);
+  assert.deepEqual((await read()).calls, [{ at: 1_000_000, tool: "tell", taken: 0, ended: 9_000, ready: 9_000, sent: 9_000, ok: false, answers: 1 }, { at: 1_009_500, tool: "hear", ready: 0, sent: 0, ok: true, answers: 1 }]);
+  assert.doesNotMatch(await readFile(join(s.file, "../times.json"), "utf8"), /price|needs|assistant/i);
+});
 test("a quick answer comes with the same call", async t => {
   const s = await setup(t, { holdMs: 60_000 }), told = s.tell("What needs me today?");
   await until("it was sent", () => s.x.sent.length);
@@ -33,7 +41,7 @@ test("a long one is said to be worked on, and comes when it is asked for", async
   assert.equal(await s.hear(), SAYS.still);
   const hears = s.hear(); await s.answers("Take the second one.");
   assert.match(await hears, /Take the second one/);
-  assert.match(await s.hear(), /^Nothing new\. What was said last: .*second one/);
+  assert.match(await s.hear(), /^Nothing new\. If you told the person the last answer already, don't say it again\. .*second one/);
 });
 test("after about four minutes nobody asks on, and the answer comes first the next time", async t => {
   const s = await setup(t, { holdMs: 20 });
