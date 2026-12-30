@@ -1,5 +1,5 @@
 import { plain } from "../shared/spoken.ts";
-export { plain, prompt } from "../shared/spoken.ts";
+export { plain, prompt, type Way } from "../shared/spoken.ts";
 
 /** What is said becomes what the agent reads, and what it answers becomes something to hear (docs/design.md). */
 export const MAX_WORDS = 2_000, MAX_HEARD = 700;

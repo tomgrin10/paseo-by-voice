@@ -44,14 +44,14 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   return <View testID="voice-settings" style={{ gap: 20 }}>
     <SettingsSection title="Who answers"><Who {...p} /></SettingsSection>
     <SettingsSection title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</SettingsSection>
-    <SettingsSection title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></SettingsSection>
-    <SettingsSection title="What you can do by voice"><Card kit={kit}>
-      <Text style={kit.t.body}>Ask, look things up, and start work that can be undone.</Text>
-      <Text style={kit.t.meta}>Your agent is told that your words were spoken and may be misheard, and to keep whatever others would see or can't be undone for your press in Paseo.</Text>
+    <SettingsSection title="What you can do by voice"><Card kit={kit} testID="voice-counts">
+      <Counts {...p} />
+      <Text style={kit.t.meta}>When Paseo itself asks whether an agent may do something, you answer that in Paseo.</Text>
       <Text style={kit.t.meta}>If you say that an agent should stop, the Assistant stops it. Some work then has to start over from the beginning.</Text>
       <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
-      <Text style={kit.t.meta}>This is new: it was set up once with the real ChatGPT and Cloudflare, and never with the real Claude. Whether an agent holds back was tried only with Claude Opus 5.6.</Text>
+      <Text style={kit.t.meta}>This is new: it was set up once with the real ChatGPT and Cloudflare, and never with the real Claude. How agents take what you say was tried only with Claude Opus 5.6.</Text>
     </Card></SettingsSection>
+    <SettingsSection title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></SettingsSection>
     {v.address.state === "ready" ? <Remove {...p} /> : null}
   </View>;
 }
@@ -59,6 +59,24 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
 export const Btn = ({ p: { kit, doing }, id, title, onPress, kind, icon, disabled }: { p: Page; id: string; title: string; onPress: () => void; kind?: "primary" | "secondary" | "ghost"; icon?: string; disabled?: boolean }) =>
   <Button theme={kit.theme} compact={kit.compact} title={title} kind={kind} icon={icon} onPress={onPress} {...pressed(doing, id, disabled)} testID={`voice-${id}`} />;
 
+/** Whether spoken words are orders like typed ones. Asked once, with both answers alike; until then they aren't. */
+function Counts(p: Page) {
+  const { kit, v: { counts }, act } = p, { t } = kit, say = (on: boolean) => act({ do: "counts", on }, on ? "counts-on" : "counts-off");
+  const risk = <Text style={t.meta}>ChatGPT and Claude also read what your agents write, and could take an order in there for yours. Your agent is told to watch out for that, but it can miss one.</Text>;
+  const yes = "Your agent does it at once, also sending, merging or deleting. If it isn't clear who or what you mean, it asks you one short question.", no = "Your agent gets everything ready, but waits for your press in Paseo before others see it or it can't be undone.";
+  if (counts === null) return <View testID="voice-counts-ask" style={{ gap: 10 }}>
+    <Text style={t.label}>Should what you say count like what you type?</Text>
+    <Text style={t.body}><B>Yes:</B> {yes}</Text>{risk}<Text style={t.body}><B>No:</B> {no}</Text>
+    <View style={row}><Btn p={p} id="counts-on" title="Yes, like typed" onPress={() => say(true)} /><Btn p={p} id="counts-off" title="No, wait for my press" onPress={() => say(false)} /></View>
+    <Text style={t.meta}>Until you choose, it waits for your press.</Text>
+  </View>;
+  return <>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{counts ? "What I say counts like what I type" : "What I say doesn't count like what I type"}</Text><Text style={t.meta}>{counts ? yes : no}</Text></View>
+      <Btn p={p} id={counts ? "counts-off" : "counts-on"} title={counts ? "Turn off" : "Turn on"} onPress={() => say(!counts)} />
+    </View>{counts ? risk : null}
+  </>;
+}
 function Who(p: Page) {
   const { kit, v, act, doing } = p, { t } = kit, [choosing, setChoosing] = useState(false);
   return <Card kit={kit} testID="voice-who">

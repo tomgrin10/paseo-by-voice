@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { settled } from "./backoff.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
 import type { Turn } from "./turns.ts";
-import { heard, MAX_WORDS, plain, prompt, sameWords } from "./words.ts";
+import { heard, MAX_WORDS, plain, prompt, sameWords, type Way } from "./words.ts";
 import { readSpoken } from "../shared/spoken.ts";
 import type { App } from "../shared/wire.ts";
 
@@ -33,7 +33,7 @@ type Live = { key: string; /** The call that brought it is still open. */ open: 
  */
 export type Times = { at: number; tool: "tell" | "hear" | "all" | "one"; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
 const TIMES = 100;
-export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
+export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** The person's spoken words count like typed ones. */ counts?: () => boolean; /** Called before one that counts is sent. */ onCounts?: (m: { id: string; agent: string; connection: string; text: string }) => Promise<void>; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true };
 
 export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 8_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000;
@@ -131,13 +131,13 @@ export class Talk {
     if (this.times.length >= A_MINUTE) return no(SAYS.fast);
     if (this.said.filter(s => !s.over).length >= (this.o.quick?.() ? WAITING_QUICK : WAITING)) return no(this.o.quick?.() ? SAYS.fullQuick : SAYS.full);
     this.times.push(now);
-    const s: Said = { id: randomUUID(), connection, app, agent, at: now }, l: Live = { key: sameWords(clean), open: true, asked: 0 };
+    const s: Said = { id: randomUUID(), connection, app, agent, /** When the words came: what a "yes" can be about stood there before that. */ at: began }, l: Live = { key: sameWords(clean), open: true, asked: 0 };
     this.said.push(s); this.live.set(s.id, l); this.calls.set(call, { told: [], sent: s.id, connection });
     await this.save();
     // While that was written the person may have ended it, or the computer may have slept. Then it isn't sent.
     const ended = !this.said.includes(s) || this.o.chosen() !== agent;
     if (ended || this.now() - began > HOLD_MS) { this.said = this.said.filter(x => x !== s); this.live.delete(s.id); await this.save(); return no(ended ? SAYS.ended : SAYS.slow); }
-    if (!await this.give(s, prompt(app, clean, now, !!this.o.quick?.()))) { l.open = false; l.missed = true; return no(SAYS.unsure); }
+    if (!await this.give(s, clean)) { l.open = false; l.missed = true; return no(SAYS.unsure); }
     const c = this.clock.get(call)?.t; if (c) c.taken = this.now() - c.at;
     return this.wait(connection, call, this.o.quick?.() ? this.now() : until, s);
   }
@@ -147,7 +147,7 @@ export class Talk {
     if (l.missed) {
       // Maybe it never got there. Only if the chat surely doesn't have it, it goes out once more, under the same id.
       const there = await this.o.chats.turns(s.agent).then(all => all.some(t => t.prompts.includes(s.id)), () => null);
-      if (there === null || !there && !await this.give(s, prompt(s.app, clean, s.at, !!this.o.quick?.()))) return { text: SAYS.unsure, error: true };
+      if (there === null || !there && !await this.give(s, clean)) return { text: SAYS.unsure, error: true };
       delete l.missed; if (s.over === "lost") delete s.over;
     }
     const c = { told: [] as string[], sent: s.id, connection }; this.calls.set(call, c);
@@ -155,7 +155,9 @@ export class Talk {
     return { ...r, text: `${c.told.includes(s.id) ? SAYS.arrived : SAYS.held} ${r.text}` };
   }
   /** Paseo takes one id only once, so it may be asked a second time. */
-  private async give(s: Said, text: string): Promise<boolean> {
+  private async give(s: Said, words: string): Promise<boolean> {
+    const way: Way = { all: !!this.o.quick?.(), counts: !!this.o.counts?.() }, text = prompt(s.app, words, s.at, way);
+    if (way.counts) await this.o.onCounts?.({ id: s.id, agent: s.agent, connection: s.connection, text });
     for (let n = 0; n < 2 && this.said.includes(s); n++) try { await this.o.chats.send(s.agent, text, s.id); return true; } catch (e) { this.o.log?.(`Paseo didn't take it: ${(e as Error).name}`); }
     try { return (await this.o.chats.turns(s.agent)).some(t => t.prompts.includes(s.id)); } catch { return false; }
   }

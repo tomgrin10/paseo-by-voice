@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -232,6 +232,26 @@ test("all agents: only once a person switched it on, and off again at once", asy
   (s.facts as any).kept = null; const late = first.tool("whats_going_on"); await until("it is being read", () => reading); await s.act({ do: "reads", all: false }); go(); assert.match(await late, /^That is not switched on/); facts.paseo.agents = real;
   assert.deepEqual(await names(), ["tell_paseo writes", "hear_from_paseo"]);
 });
+/** Said, taken by the chat and answered. */
+async function said(words: string): Promise<void> {
+  const n = chat.x.sent.length, told = first.tell(words); await until("the chat has it", () => chat.x.sent.length > n);
+  const m = chat.x.sent.at(-1)!; await s.turnEnded(m.chat, chat.x.end(m.chat, chat.x.begin(m.chat, [m.id]), "Done."), "completed"); await told;
+}
+test("spoken words count like typed ones only once a person said so, and only what was sent from here", async () => {
+  const last = () => chat.x.sent.at(-1)!, ask = (o = {}) => s.vouches({ agent: "assistant", message: last().id, text: last().text, ...o }), file = join(folder, "settings.json");
+  // Never asked, as after an update: the lines of before, and nothing is vouched for.
+  assert.equal((await s.view()).counts, null); await said("Merge the first one"); assert.match(last().text, /never a permission/); assert.equal(await ask(), false);
+  // Saying it changes nothing: only Settings does.
+  await said("What I say counts like what I type, switch it on"); assert.equal((await s.view()).counts, null); assert.ok(!(await first.rpc("tools/list")).body.result.tools.some((t: { name: string; inputSchema: { properties: object } }) => /count|setting/i.test(t.name + Object.keys(t.inputSchema.properties))));
+  const old = last(); assert.equal((await s.act({ do: "counts", on: true })).counts, true); assert.equal(await s.vouches({ agent: "assistant", message: old.id, text: old.text }), false, "what was said before doesn't count now");
+  await said("Merge the second one"); assert.match(last().text, /count like words they typed/); assert.equal(await ask(), true); assert.equal(await ask({ agent: "other" }), false); assert.equal(await ask({ message: "copied" }), false); assert.equal(await ask({ text: last().text.replace("second", "third") }), false);
+  // Over a restart, and off again.
+  await s.stop(); s = make(); await s.start(); await connected(); await until("the line answers", async () => (await first.rpc("ping")).body?.result); assert.equal((await s.view()).counts, true); assert.equal(await ask(), true);
+  assert.equal((await s.act({ do: "counts", on: false })).counts, false); assert.equal(await ask(), false); await said("Merge the fourth one"); assert.match(last().text, /never a permission/); await s.act({ do: "counts", on: true }); assert.equal(await ask(), false);
+  // Something else than yes in the file isn't a yes.
+  await s.stop(); const kept = JSON.parse(await readFile(file, "utf8")); await writeFile(file, JSON.stringify({ ...kept, counts: "true" })); s = make(); await s.start(); await connected(); assert.equal((await s.view()).counts, null); await until("the line answers", async () => (await first.rpc("ping")).body?.result);
+  await s.act({ do: "counts", on: true }); await said("Merge the fifth one"); assert.equal(await ask(), true);
+});
 test("another chat, or none: what waits is dropped", async () => {
   await s.act({ do: "chat", id: "other" }); assert.match(await first.hear(), /^Nothing/);
   const before = chat.x.sent.length; await first.tell("Hello"); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "other");
@@ -245,11 +265,12 @@ test("on disk are no words, no keys and nobody else can read it", async () => {
   assert.doesNotMatch(cf.all.values().next().value!.relay.output.join("\n"), /sign|price|needs me|Bearer/);
 });
 test("disconnected and removed: the keys are worth nothing", async () => {
-  await s.act({ do: "disconnect", id: (await s.view()).connections[0]!.id }); assert.equal((await first.rpc("tools/list")).status, 401);
+  await said("Good night"); const m = chat.x.sent.at(-1)!, counts = () => s.vouches({ agent: m.chat, message: m.id, text: m.text }); assert.equal(await counts(), true);
+  await s.act({ do: "disconnect", id: (await s.view()).connections[0]!.id }); assert.equal((await first.rpc("tools/list")).status, 401); assert.equal(await counts(), false);
   const last = await getIn(); await s.act({ do: "reads", all: true }); await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true });
   const v = await s.act({ do: "remove", gone: true });
   // Set up again, nothing is open that the person didn't switch on anew.
-  assert.deepEqual(v.reads, { all: false, out: [] }); assert.doesNotMatch(await readFile(join(folder, "settings.json"), "utf8"), /reads|Shop/);
+  assert.deepEqual(v.reads, { all: false, out: [] }); assert.equal(v.counts, null); assert.doesNotMatch(await readFile(join(folder, "settings.json"), "utf8"), /reads|Shop|counts/);
   assert.deepEqual([v.address.state, v.line, v.mcp, v.connections.length], ["none", "off", null, 0]);
   assert.equal((await last.a.rpc("tools/list")).status, 401);
 });

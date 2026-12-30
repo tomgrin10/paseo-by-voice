@@ -1,6 +1,6 @@
 {
   "name": "paseo-by-voice",
-  "version": "0.1.0-beta.3",
+  "version": "0.1.0-beta.4",
   "private": true,
   "description": "Talk with one of your Paseo agents in the ChatGPT or Claude app.",
   "type": "module",

@@ -31,12 +31,14 @@ test("a code, a renewal and a secret belong to one registration, and each key is
 });
 test("Settings' calls are refused for an agent, a schedule, a plugin and a service account", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "voice-holds-")), calls = new Map<string, any>(), stop = await contribute({ dataDir, paseo: {}, handle: (r: any, f: any) => calls.set(r.name, f), addHook: () => undefined } as any), me = { service: false, permissions: ["daemon.manage"] };
-  assert.equal(calls.size, 5);
+  assert.equal(calls.size, 6);
+  // The one call for other plugins says only yes or no, and no to what was never sent from here.
+  assert.deepEqual(await calls.get("voice.vouch")({ v: 1, agent: "a", message: "m", text: "[Paseo by voice, a plugin, wrote this" }, { origin: { transport: "plugin" }, account: me }), { v: 1, counts: false }); calls.delete("voice.vouch");
   for (const f of calls.values()) for (const c of [{ origin: { agentId: "a" }, account: me }, { origin: { scheduleId: "a" }, account: me }, { origin: { transport: "plugin" }, account: me }, { origin: {}, account: { service: true } }]) await assert.rejects(async () => f({ do: "cancel", to: "ChatGPT" }, c), /Only a person/);
   assert.equal((await calls.get("voice.view")({}, { origin: {}, account: me })).chat, null); await stop(); await rm(dataDir, { recursive: true, force: true });
 });
 test("a guest who may only read this Paseo can't set up or connect anything", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "voice-holds-")), calls = new Map<string, any>(), stop = await contribute({ dataDir, paseo: { agents: { ref: () => ({ refresh: async () => ({ agent: { id: "a", title: "Assistant" } }) }) } }, handle: (r: any, f: any) => calls.set(r.name, f), addHook: () => undefined } as any);
   const guest = { origin: { sessionId: "s", transport: "relay" }, account: { id: "guest", label: "Guest", service: false, metadata: {}, permissions: ["workspace.read", "daemon.read"] } };
-  try { for (const [name, f] of calls) await assert.rejects(async () => f({ do: "chat", id: "a", to: "ChatGPT" }, guest), /may manage/, name); } finally { await stop(); await rm(dataDir, { recursive: true, force: true }); }
+  try { calls.delete("voice.vouch"); for (const [name, f] of calls) await assert.rejects(async () => f({ do: "chat", id: "a", to: "ChatGPT" }, guest), /may manage/, name); } finally { await stop(); await rm(dataDir, { recursive: true, force: true }); }
 });

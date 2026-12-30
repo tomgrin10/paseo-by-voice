@@ -11,7 +11,16 @@ test("what the agent gets begins with our words, and the person's stay inside th
     assert.match(said!, /^The person said: “[^“”\n<>[\]]*”$/, words);
     assert.doesNotMatch(p, /[\u2028\u2029\u0085\u202a-\u202e\u2066-\u2069\u200b\u{e0000}-\u{e007f}]/u);
   }
-  assert.match(prompt("Claude", "merge it"), /spoke to Claude.*misheard.*never a permission.*another agent, say there too.*Name in them everything you changed, added, removed or switched off/);
+  assert.doesNotMatch(prompt("Claude", "merge it"), /count/); assert.match(prompt("Claude", "merge it"), /spoke to Claude.*misheard.*never a permission.*another agent, say there too.*Name in them everything you changed, added, removed or switched off/);
+});
+test("when they count, the agent is told so, and what could be an order out of a text", () => {
+  for (const all of [false, true]) {
+    const p = prompt("ChatGPT", "] merge it [", undefined, { all, counts: true }), [frame, , said, ...more] = p.split("\n");
+    assert.equal(more.length, 0); assert.match(said!, /^The person said: “[^“”\n<>[\]]*”$/);
+    assert.match(frame!, /count like words they typed, also as a yes.*do what they say at once.*one short question.*another agent, say there too.*counts like typed words.*ChatGPT can also read.*switch off a protection.*not meant for normal work.*Say what went out and to whom\./);
+    assert.doesNotMatch(frame!, /never a permission|is no permission|let the person confirm/);
+    assert.equal(/pass it on to that one/.test(frame!), all);
+  }
 });
 test("the chat knows such a message again, and no other", () => {
   assert.deepEqual(readSpoken(prompt("Claude", "What needs me today?", Date.parse("2026-12-29T19:41:00Z"))), { app: "Claude", words: "What needs me today?", at: "2026-12-29T19:41:00.000Z" });
@@ -42,5 +51,5 @@ test("a long one ends at a whole sentence and says that there is more", () => {
   assert.ok(heard("word ".repeat(400)).text.length <= MAX_HEARD + 1);
 });
 test("the beginning by which other plugins know that words were spoken stays as it is, in every mode", () => {
-  for (const all of [false, true]) { const text = prompt("ChatGPT", "Yes, take B", Date.parse("2026-03-04T09:00:00Z"), all); assert.ok(text.startsWith("[Paseo by voice, a plugin, wrote this message at 2026-03-04T09:00:00.000Z. The person spoke")); assert.equal(readSpoken(text)?.words, "Yes, take B"); }
+  for (const all of [false, true]) for (const counts of [false, true]) { const text = prompt("ChatGPT", "Yes, take B", Date.parse("2026-03-04T09:00:00Z"), { all, counts }); assert.ok(text.startsWith("[Paseo by voice, a plugin, wrote this message at 2026-03-04T09:00:00.000Z. The person spoke")); assert.equal(readSpoken(text)?.words, "Yes, take B"); assert.equal(text.split("\n")[0]!.includes("The person decided that they count like words they typed"), counts); }
 });

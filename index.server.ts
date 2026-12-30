@@ -3,7 +3,7 @@ import { cloudflareBase, relayOpener } from "./server/relay/cloudflare-api.ts";
 import { followUp, PaseoLink } from "./server/follow-up.ts";
 import { agentsOf, chatsOf } from "./server/paseo.ts";
 import { Service } from "./server/service.ts";
-import { actRpc, chatsRpc, linkRpc, projectsRpc, viewRpc } from "./shared/contract.ts";
+import { actRpc, chatsRpc, linkRpc, projectsRpc, viewRpc, vouchRpc } from "./shared/contract.ts";
 
 /**
  * Who may talk with Paseo is a person's to say, in Settings. An agent has the same connection to Paseo, but says who it is.
@@ -26,6 +26,8 @@ export default async function contribute(server: PluginServerContext) {
   server.handle(projectsRpc, async (_, context) => { person(context); return { projects: await service.projects() }; });
   server.handle(actRpc, (input, context) => { person(context); return service.act(input); });
   server.handle(linkRpc, async ({ to }, context) => { person(context); return { url: await service.link(to) }; });
+  // Anybody may ask: it says only yes or no to a message they have already.
+  server.handle(vouchRpc, async m => ({ v: 1 as const, counts: await service.vouches(m) }));
 
   // Every agent's turns come by here. Paseo is asked nothing unless something said is with that one.
   server.addHook("agent.turn.after", async ({ agent, turnId, outcome }) => { void service.turnEnded(agent.id, turnId, outcome.kind).catch(e => log(`after a turn: ${(e as Error).name}`)); });

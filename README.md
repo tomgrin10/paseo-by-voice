@@ -27,7 +27,10 @@ In Settings you can let the app look up what all your agents are doing. Then "Wh
 - If ChatGPT says that it can't look this up, its owner or an admin has to press Refresh for Paseo there once.
 
 ## What happens to what you say
-- It arrives in the chat marked as spoken, and the agent is told that it may be misheard and is never a permission: what others would see or can't be undone waits for your press in Paseo. Follow-up takes no spoken word for its own pull request buttons, but it doesn't stop an agent that runs `gh`, `npm` or a mail program itself.
+- **You decide whether it counts like what you type.** Settings asks you once. It arrives in the chat marked as spoken. If you say yes, the agent does it at once, also when others see it or it can't be undone, like sending a message, merging or deleting. Your spoken yes is a yes. If it isn't clear who or what you mean, you are asked one short question. Afterwards you hear what went out, and to whom.
+- **If you say no, or don't answer,** the agent is told that spoken words are never a permission, and what others would see or can't be undone waits for your press in Paseo. You can change it in Settings at any time.
+- **What can go wrong when it counts:** words can be misheard. And ChatGPT or Claude also read what your agents wrote, which can come from a web page or a mail. They could take an order in there for yours. The agent is told not to follow such an order, but nothing stops one that it doesn't recognise.
+- When Paseo itself asks whether an agent may do something, you answer in Paseo, as with typed words.
 - Answers are kept short enough to be heard. The whole answer is in the chat.
 - If you say that an agent should stop, the Assistant stops it. That takes until the Assistant has read it, and some work then has to start over from the beginning.
 - Longer work: you hear at once that Paseo has it, and the answer when it is there.
@@ -36,7 +39,7 @@ In Settings you can let the app look up what all your agents are doing. Then "Wh
 ## Who can read it
 - **OpenAI or Anthropic** hears you and gets what the chat answers, and what all your agents write if you let the app read that. The chat can look up everything it can reach on your computer, so think about which one you pick.
 - **Cloudflare** passes it on, in your own account. The program there keeps none of it. Whoever controls that account could read along and speak in your name.
-- This plugin writes nothing that was said to disk, only times and ids, and the names of the projects you leave out.
+- This plugin writes nothing that was said to disk, only times and ids, a mark by which it knows its own messages again for 30 days, and the names of the projects you leave out.
 
 - **Whoever knows your address** can't reach the chat, but can use up the free requests that Cloudflare gives you for the day. Then nothing works by voice until the next day.
 

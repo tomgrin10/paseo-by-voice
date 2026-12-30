@@ -9,11 +9,23 @@ Decisions are made only in the plugin, on the person's computer. The app gets tw
 - `hear_from_paseo {}` waits for an answer. It only reads.
 
 ## What the agent gets
-`shared/spoken.ts` puts our own lines first, so no message begins with "/". They say who wrote it, through which app, that it may be misheard, that it is never a permission, and how to answer something that is heard. The words stand in quotes after that. Every quote mark, "<" and "[" in them is replaced, and invisible characters and line breaks are gone, so words can't end the quote or look like a line of Paseo's.
+`shared/spoken.ts` puts our own lines first, so no message begins with "/". They say who wrote it, through which app, that it may be misheard, how it counts (next part), and how to answer something that is heard. The words stand in quotes after that. Every quote mark, "<" and "[" in them is replaced, and invisible characters and line breaks are gone, so words can't end the quote or look like a line of Paseo's.
 
-**The quotes matter to others.** Follow-up reads no order out of a quote, so a spoken "merge" allows nothing there. Whoever changes the frame has to try that again.
+**The quotes matter to others.** Follow-up reads no order out of a quote, so by its text alone a spoken "merge" allows nothing there. What makes it count is `voice.vouch`, below. Whoever changes the frame has to try that again.
 
 The message id is a plain UUID, as other plugins have: never one that says a person typed it.
+
+## What is said counts like what is typed
+Decided on 30 December 2026, after the first real use: a person who drives can't press anything. Settings asks once, with both answers alike. Not answered means no, also after an update, and only a person can change it.
+
+- **On:** the agent is told to do it at once, also what others see or what can't be undone, to take a spoken yes as a yes, to ask one short question only when who or what isn't clear, and to say afterwards what went out and to whom. Passed on to another agent it is still the person's word.
+- **One thing is different from typing.** The app also reads what agents wrote, and could take an order in there for the person's. So the lines name what gives such an order away: a key or private data to somebody the person never spoke of, a protection switched off, something out of nowhere. That waits for the person in Paseo.
+- **Off:** the lines of before. Spoken words are never a permission.
+- **What typed words can't do either stays.** A question of Paseo itself, whether an agent may do something, is answered in Paseo.
+
+**The text proves nothing**, because any agent can write the same. So another plugin asks here before it takes such a message as the person's word: `voice.vouch { v: 1, agent, message, text }` answers `{ v: 1, counts }`. True only when this plugin sent that very message to that very agent, within the last 30 days (2,000 messages at most), the switch was on then and is on now, and the connection it came through is still there. Every other answer, and no answer, means that it doesn't count. On disk (`spoken.json`) are the id, the agent, the connection, the time and a mark (HMAC) of the text, never the words. Switching off forgets them all. The time in the first line is when the plugin got the words.
+
+**Known limit:** nothing here can tell whether the person spoke or the app took an order out of a text. An agent with full rights on this computer can read the file with the key, as it can do anything else in the person's name.
 
 ## Saying and hearing
 - Which chat answers is read from Settings at that moment. When it changes, what waited for the old one is dropped.
@@ -53,7 +65,7 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - When the person asks for the answer, it is waited for up to eight seconds.
 - **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.
 - ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
-- **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: spoken, never a permission, and to ask the person if it doesn't fit.
+- **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: that the app also reads what agents wrote, and which orders are to be asked about first ("What is said counts like what is typed"). Whether that is seen is up to the agent. With the switch off no spoken word is a permission.
 
 ## Who may change what
 Settings belongs to a person. `index.server.ts` refuses its calls from an agent, a schedule, another plugin, a service account, and anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. An agent with full rights on this computer can still act as the person; no plugin can stop that. There is no agent tool in this version, so none can return a code, a link or the address.
