@@ -27,7 +27,7 @@ export class Service {
   private writing: Promise<void> = Promise.resolve(); private started: Promise<void> | null = null; private stopped = false; private busy = false; private flushed = 0; /** How long the line is in its state. */ private since = 0;
   constructor(o: ServiceOptions) {
     this.o = o; this.now = o.now ?? Date.now;
-    this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, line: () => this.line.state === "off" ? null : { state: this.line.state, since: this.since, anew: () => this.line.anew() } });
+    this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, onUp: () => void this.follow().catch(e => o.log?.(`the line couldn't begin: ${(e as Error).name}`)), line: () => this.line.state === "off" ? null : { state: this.line.state, since: this.since, anew: () => this.line.anew() } });
     this.vouch = new Vouch({ file: join(o.directory, "spoken.json"), now: o.now, log: o.log });
     this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
@@ -59,14 +59,14 @@ export class Service {
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
       const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, all: () => this.reads.all, counts: () => this.counts, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
       this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
-      await this.follow();
+      await this.follow(); await this.address.start();
     })();
   }
   async stop(): Promise<void> { this.stopped = true; await this.started?.catch(() => undefined); await this.talk.stop(); await this.line.stop(); await this.address.stop(); this.signIn_?.flush(); await this.writing; }
 
   /** The line follows the address: there once it is the person's own and proven, gone with it. */
   private async follow(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy) { this.once = true; return; }
     this.busy = true;
     try {
       const at = await this.address.place(), origin = await this.address.origin();
@@ -74,7 +74,9 @@ export class Service {
       if (at && this.line.state === "off" && !this.stopped) this.line.start(at);
       if (!at && this.line.state !== "off") { this.origin = null; await this.line.stop(); }
     } finally { this.busy = false; }
+    if (this.once) { this.once = false; await this.follow(); }
   }
+  /** Something changed while it followed. */ private once = false;
   private gone(id: string, app: App, why: "disconnected" | "code" | "stolen" | "over"): void {
     void this.talk.drop(id);
     if (why === "over") return;

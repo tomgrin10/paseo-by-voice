@@ -45,7 +45,7 @@ const cli = async (...a) => (await exec("paseo", ["--home", home, "--json", ...a
 const until = async (what, check, ms = 30_000) => { const end = Date.now() + ms; for (let last; ;) { try { const v = await check(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw new Error(`timed out: ${what}${last ? ` (${String(last).slice(0, 200)})` : ""}`); await sleep(100); } };
 
 const results = [], check = (what, ok, why = "") => { results.push({ check: what, ok: !!ok, ...(ok ? {} : { why: String(why).slice(0, 400) }) }); console.log(ok ? "ok  " : "FAIL", what, ok ? "" : why); };
-let browser, client;
+let browser, client; let told = null;
 try {
   await until("the daemon", () => cli("plugin", "ls"), 90_000);
   const pack = join(root, "pack"); await fs.mkdir(pack);
@@ -65,6 +65,8 @@ try {
   for (const [name, viewport, colorScheme, scale] of [["1440-light", { width: 1440, height: 1000 }, "light", 1], ["1440-dark", { width: 1440, height: 1000 }, "dark", 1], ["phone-light", { width: 390, height: 844 }, "light", 2], ["phone-dark", { width: 390, height: 844 }, "dark", 2], ["2560-light", { width: 2560, height: 1300 }, "light", 1], ["2560-dark", { width: 2560, height: 1300 }, "dark", 1]]) {
     const context = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: scale, reducedMotion: "reduce" });
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // What the plugin says about the waiting, as `told` has it.
+    await context.routeWebSocket(/\/ws/, ws => { const there = ws.connectToServer(); ws.onMessage(m => there.send(m)); there.onMessage(m => { if (told && typeof m === "string") for (const k of ["problem", "fix"]) m = m.replaceAll(JSON.stringify(told[0][k]), JSON.stringify(told[1][k])); if (told && typeof m === "string" && m.includes(JSON.stringify(told[1].problem))) m = m.replaceAll('"missing":false', '"missing":true'); ws.send(m); }); });
     // Never a page outside this computer.
     await context.route(u => !["127.0.0.1", "localhost"].includes(u.hostname), r => { opened.push(r.request().url()); return r.abort(); });
     await context.addInitScript(theme => { try { localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" })); localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme })); } catch { /* none */ } }, colorScheme);
@@ -127,6 +129,12 @@ try {
   // Using an account they have throws this one away and shows at once where the token goes.
   { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await pages[0].page.goto(settings); await id("voice-failed").waitFor({ timeout: 40_000 }); await id("voice-failed").click(); await id("voice-anew-own").click(); await id("voice-own").waitFor({ timeout: 20_000 }); check("it didn't work: one press leads to the account they have, and the address is gone", (await view()).address.state === "none" && cf.script === null); }
   cf.quiet = true; await act({ do: "make-with", token: TOKEN, account: null }); await until("in their account, not there yet", async () => (await view()).address.state === "starting", 60_000); await shot("10c-waiting-in-their-account", ["voice-go-back"]);
+  // A sign-in page in front of the program: Cloudflare's "Protect all Workers".
+  cf.front = { status: 302, location: "https://acme-example.cloudflareaccess.com/cdn-cgi/access/login/x" }; const front = await until("it says what is in front", async () => { const l = (await view()).address.late; return l?.problem.includes("sign-in page") && l; }, 60_000);
+  check("a sign-in page is said long before four minutes", front.missing === false); await shot("10d-a-sign-in-page-in-front", ["voice-late"]);
+  // This computer remembers the name as missing. Its own resolver can't be made to, so only here the page is told so.
+  { const { whyNot } = await import("../server/relay/reach.ts"), w = await whyNot("https://x.example/", async () => { throw Object.assign(new Error("x"), { cause: { code: "ENOTFOUND" } }); }); told = [front, { problem: w.problem, fix: w.fix, missing: true }]; }
+  await shot("10e-this-computer-cannot-find-it", ["voice-new-name", "voice-late"]); told = null; cf.front = { status: 404 };
   { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await id("voice-go-back").click(); await id("voice-make").waitFor({ timeout: 20_000 }); check("one press goes back to the choice, without a tick", await id("voice-hand").isVisible() && (await view()).address.state === "none"); cf.quiet = false; }
   await act({ do: "make" }); await until("a new one answers", async () => (await view()).address.state === "keep", 60_000);
   check("before it is kept: no line and nobody can connect", (await view()).line === "off" && await link("ChatGPT").then(() => false, () => true));

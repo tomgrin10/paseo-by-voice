@@ -131,7 +131,7 @@ function Anew({ title, words, note, back, onOwn, onBack, ...p }: Page & { title:
     <Text style={t.meta}>{note}</Text>
   </View>;
 }
-const FAILED = { title: "It didn't work", words: "Reload Cloudflare's page and press Claim once more. If that doesn't help, use a Cloudflare account you have, or one you just made there: that way needs no Claim." };
+const FAILED = { title: "It didn't work", words: "Reload Cloudflare's page and press Claim once more. If that doesn't help, use a Cloudflare account you have, or one you just made there: that way needs no Claim. One possible reason: Cloudflare gives a login at most 5 free accounts, and only once the login is 7 days old." };
 /** What is left elsewhere once they said that it's theirs. */
 const LEFT = "The first two throw this address away here. If Cloudflare shows the program in your account after all, delete it there. And if you already added Paseo in ChatGPT or Claude, delete it there too.";
 /** The hour is over and it doesn't answer. This computer may only be offline, so it is asked. */
@@ -158,7 +158,11 @@ function Address({ hand, setHand, ...p }: Page & { hand: boolean; setHand: (v: b
   const back = <View style={row}><Btn p={p} id="go-back" title="Go back" icon="ChevronLeft" kind="ghost" onPress={() => { setHand(false); act({ do: "kept", yes: false }, "go-back"); }} />{a.state === "starting" && a.runsIn && !a.claim ? <Btn p={p} id="cloudflare" title="Open Cloudflare" icon="ExternalLink" kind="ghost" onPress={() => go("cloudflare")} /> : null}</View>;
   if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /><Btn p={p} id="again-own" title="Use an account I have" onPress={() => { setHand(true); act({ do: "kept", yes: false }, "again-own"); }} /></View></>;
   if (a.state === "making") return <><Busy kit={kit} words="Making it. This takes up to a minute." />{back}</>;
-  if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} /> : null}<Busy kit={kit} words="It's there. Waiting until it answers, which takes a minute or two." />{a.claim ? <StillClaim {...p} /> : null}{back}{a.runsIn && !a.claim ? <Text style={t.meta}>If you go back, the program stays in your Cloudflare account until you delete it there.</Text> : null}</>;
+  // A new name was never asked for, but some networks remember the account's part too.
+  const anew = a.late?.missing && a.runsIn && !a.claim;
+  if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} testID="voice-late" /> : null}<Busy kit={kit} words={a.late ? "Waiting until it answers." : "It's there. Waiting until it answers, which takes a minute or two."} />
+    {anew ? <View style={{ gap: 4 }}><View style={row}><Btn p={p} id="new-name" title="Try a new name" onPress={() => { setHand(true); act({ do: "kept", yes: false }, "new-name"); }} /></View><Text style={t.meta}>This may help sooner. It needs a Cloudflare token again.</Text></View> : null}
+    {a.claim ? <StillClaim {...p} /> : null}{back}{a.runsIn && !a.claim ? <Text style={t.meta}>If you go back, the program stays in your Cloudflare account until you delete it there.</Text> : null}</>;
   if (a.state === "keep") return <Claim {...p} onOwn={() => setHand(true)} back={back} />;
   if (own) return <OwnAccount {...p} token={token} onBack={() => setHand(false)} />;
   return <>

@@ -8,6 +8,9 @@ import type { SocketLike } from "../server/relay/line.ts";
 import { LATE_MS, Line, type LineState } from "../server/relay/line.ts";
 import { makeKey, proof, PROTOCOL, publicKey, sign, type Answer, type FromComputer, type FromRelay } from "../shared/wire.ts";
 import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "./support/fake-cloudflare.ts";
+import { atTheirs, type Ask } from "../server/relay/names.ts";
+import { whyNot } from "../server/relay/reach.ts";
+import { nameServer } from "./support/name-server.ts";
 import { until } from "./support/until.ts";
 
 async function setup(t: TestContext) {
@@ -149,4 +152,55 @@ test(`an account whose name Cloudflare doesn't tell is never given a new one: ${
   odd = false; cf.sub = null; const { name } = (await go()).naming!; odd = true; cf.sub = "acme-example"; assert.match((await go(name)).problem, /didn't say whether/); assert.deepEqual([cf.sub, puts(cf)], ["acme-example", 0]);
   // And one it has by now stays, whatever was said yes to.
   odd = false; cf.sub = null; const late = (await go()).naming!; cf.sub = "theirs"; await a.make(TOKEN, ACCOUNT, late.name); await a.idle(); assert.equal(cf.sub, "theirs"); assert.equal(cf.calls.includes("PUT /workers/subdomain"), false);
+});
+
+/** An address in an account of theirs that had no name before, with the servers of workers.dev and this computer's resolver beside it. The resolver remembers every no, as real ones do for up to 30 minutes. */
+async function fresh(t: TestContext, how: { lookMs?: number; https?: Ask["https"] } = {}) {
+  const cf = await fakeCloudflare(), directory = await mkdtemp(join(tmpdir(), "voice-names-")), names = new Set<string>(), one = await nameServer(names), two = await nameServer(names), missing = new Set<string>(), s = { now: Date.now(), ups: 0, silent: false, why: 0 };
+  cf.sub = "acme-example"; const resolve = (host: string) => { if (missing.has(host) || !names.has(host)) { missing.add(host); return false; } return true; };
+  const by: Ask = { theirs: host => s.silent ? Promise.resolve("unknown") : atTheirs(host, async () => [one, two], 500), https: how.https ?? (async () => "unknown") };
+  const a = new Address({ directory, base: cf.base, now: () => s.now, names: by, lookMs: how.lookMs ?? 20, onUp: () => { s.ups++; }, open: u => new WebSocket(resolve(new URL(u).host) ? cf.here(u) : "http://127.0.0.1:9/") as unknown as SocketLike,
+    why: async url => { s.why++; return whyNot(url, async () => { if (!resolve(new URL(url).host)) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } }); return { status: 404, headers: { get: () => null }, text: async () => "" }; }); } });
+  t.after(async () => { await a.stop(); await cf.close(); await one.end(); await two.end(); await rm(directory, { recursive: true, force: true }); });
+  await a.make(TOKEN, null); await a.idle(); const host = `${cf.script}.acme-example.workers.dev`; return { a, cf, s, one, names, missing, host, resolve, directory };
+}
+test("a brand-new name is never asked for before the servers of workers.dev have it, and it goes on with nobody looking", async t => {
+  const { a, s, one, names, missing, host } = await fresh(t); await until("they were asked some times", () => one.asked.length > 5);
+  assert.equal(missing.size, 0, "this computer never asked, so nothing remembers it as missing"); assert.equal((await a.view()).state, "starting"); assert.equal(s.why, 0, "asking why would ask for the name too");
+  names.add(host); await until("up by itself", () => s.ups === 1); assert.equal(missing.size, 0); assert.equal((await a.view()).state, "ready"); assert.ok(await a.place());
+  const n = one.asked.length; await new Promise(r => setTimeout(r, 100)); assert.equal(one.asked.length, n, "and then nobody is asked any more");
+});
+test("it goes on after Paseo was started again, too", async t => {
+  const { a, cf, names, host, directory } = await fresh(t); await a.stop(); names.add(host); let ups = 0;
+  const later = new Address({ directory, base: cf.base, lookMs: 20, onUp: () => { ups++; }, open: u => new WebSocket(cf.here(u)) as unknown as SocketLike }); t.after(() => later.stop()); await later.start(); await until("up", () => ups === 1);
+});
+test("this computer remembers it as missing all the same: that is said at once, with how long, and it ends by itself", async t => {
+  const { a, s, names, missing, host } = await fresh(t); missing.add(host); names.add(host); await until("it says why", async () => (await a.view()).late);
+  const { late, state } = await a.view(); assert.equal(state, "starting"); assert.equal(late!.missing, true); assert.match(`${late!.problem} ${late!.fix}`, /can't find it yet.*up to 30 minutes.*by itself/); missing.clear(); await until("up", () => s.ups === 1); assert.equal((await a.view()).late, null);
+});
+test("Cloudflare takes long to name it: only after some minutes the page says so", async t => {
+  const { a, s, one } = await fresh(t); await until("asked", () => one.asked.length > 3); assert.equal((await a.view()).late, null); s.now += 5 * 60_000; const { late } = await a.view(); assert.match(late!.problem, /hasn't given the address its name/); assert.equal(late!.missing, false);
+});
+test("a network where nobody can ask outside: not before a minute, then by HTTPS, and after three it is tried all the same", async t => {
+  let https = 0; const x = await fresh(t, { https: async () => { https++; return "no"; } }); x.names.add(x.host); x.s.silent = true; await new Promise(r => setTimeout(r, 150)); assert.equal(https, 0); assert.equal(x.s.ups, 0);
+  x.s.now += 61_000; await until("by HTTPS", () => https > 1); assert.equal(x.s.ups, 0); x.s.now += 2 * 60_000; await until("up", () => x.s.ups === 1);
+  // Nobody said that it is there, so the page doesn't either.
+  const y = await fresh(t); y.s.silent = true; y.s.now += 4 * 60_000; await until("it says why", async () => (await y.a.view()).late?.missing); const { late } = await y.a.view(); assert.doesNotMatch(late!.problem, /is there/); assert.match(late!.fix, /may still be setting it up.*30 minutes.*by itself/);
+});
+test("removed or stopped while it waits: nobody asks any more", async t => {
+  for (const end of ["claimed", "stop"] as const) { const { a, one } = await fresh(t); await until("asked", () => one.asked.length > 1); await (end === "stop" ? a.stop() : a.claimed(false)); await a.idle(); await new Promise(r => setTimeout(r, 50)); const n = one.asked.length; await new Promise(r => setTimeout(r, 100)); assert.equal(one.asked.length, n, end); }
+});
+test("workers.dev is read back: switched off once is switched on again, and off for good is said and leaves nothing there", async t => {
+  const { a, cf, state } = await setup(t); cf.sub = "acme-example"; cf.off = 1; await a.make(TOKEN, null); await a.idle(); assert.equal(cf.on, true); await state("ready"); await a.remove(null);
+  cf.off = 9; await a.make(TOKEN, null); await a.idle(); const v = await a.view(); assert.equal(v.state, "none"); assert.match(`${v.trouble!.problem} ${v.trouble!.fix}`, /workers\.dev.*company/); assert.equal(cf.script, null);
+});
+test("why it doesn't answer: a sign-in page or a no in front of the program has its own words, at once", async () => {
+  const at = (status: number, body = "", to: string | null = null) => whyNot("https://x.example/", async () => ({ status, headers: { get: n => n === "location" ? to : null }, text: async () => body }));
+  for (const w of [await at(302, "", "https://acme-example.cloudflareaccess.com/cdn-cgi/access/login/x"), await at(403, "Forbidden"), await at(401, "x")]) { assert.equal(w.sure, true); assert.match(w.problem, /sign-in page|lets nobody through/); assert.match(w.fix, /Protect all Workers/); assert.match(w.fix, /by itself/); }
+  for (const w of [await at(403, "error code: 1010"), await at(404, "<html>nothing here</html>"), await at(302, "", "https://x.example/other")]) { assert.ok(!w.sure); assert.match(w.fix, /Domains & Routes/); assert.doesNotMatch(w.fix, /Protect/); }
+  const off = await at(404); assert.match(off.problem, /can't stay connected/); assert.ok(!off.sure); assert.equal((await at(429)).sure, true);
+  const no = async (code: string) => whyNot("https://x.example/", async () => { throw Object.assign(new Error("x"), { cause: { code } }); }); assert.equal((await no("ENOTFOUND")).missing, true); assert.equal((await no("ENOTFOUND")).sure, true); assert.ok(!(await no("ERR_TLS_X")).sure); assert.ok(!(await no("ECONNRESET")).missing);
+});
+test("a reason from before the claim isn't told after it", async t => {
+  const { a, s, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); (a as any).late = { problem: "old", fix: "old", sure: true }; s.there = () => "http://127.0.0.1:9/"; await a.claimed(true); const v = await a.view(); assert.deepEqual([v.state, v.late], ["starting", null]);
 });
