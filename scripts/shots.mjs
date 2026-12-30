@@ -62,18 +62,20 @@ try {
   await fs.writeFile(fonts, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><selectfont><rejectfont><pattern><patelt name="family"><string>WenQuanYi Zen Hei</string></patelt></pattern></rejectfont></selectfont></fontconfig>`);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ["--no-sandbox"], env: { ...process.env, FONTCONFIG_FILE: fonts } });
   const pages = [], opened = [];
-  for (const [name, viewport, colorScheme, scale] of [["1440-light", { width: 1440, height: 1000 }, "light", 1], ["1440-dark", { width: 1440, height: 1000 }, "dark", 1], ["phone-light", { width: 390, height: 844 }, "light", 2], ["phone-dark", { width: 390, height: 844 }, "dark", 2], ["2560-light", { width: 2560, height: 1300 }, "light", 1], ["2560-dark", { width: 2560, height: 1300 }, "dark", 1]]) {
+  // With a second host (made up, never there) Paseo draws the page inside a card of the first one.
+  const hosts = JSON.stringify([["srv_voiceshots", "dev-box", `127.0.0.1:${port}`], ["srv_madeup", "workshop", "127.0.0.1:9"]].map(([serverId, label, endpoint]) => ({ serverId, label, appearance: { color: "none", badgeDisplay: null }, lifecycle: {}, connections: [{ id: `direct:${endpoint}`, type: "directTcp", endpoint }], preferredConnectionId: `direct:${endpoint}`, createdAt: "2026-03-04T09:00:00.000Z", updatedAt: "2026-03-04T09:00:00.000Z" })));
+  for (const [name, viewport, colorScheme, scale] of [["1440-light", { width: 1440, height: 1000 }, "light", 1], ["1440-dark", { width: 1440, height: 1000 }, "dark", 1], ["phone-light", { width: 390, height: 844 }, "light", 2], ["phone-dark", { width: 390, height: 844 }, "dark", 2], ["2560-light", { width: 2560, height: 1300 }, "light", 1], ["2560-dark", { width: 2560, height: 1300 }, "dark", 1], ["two-hosts-light", { width: 1440, height: 1000 }, "light", 1], ["two-hosts-phone-dark", { width: 390, height: 844 }, "dark", 2]]) {
     const context = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: scale, reducedMotion: "reduce" });
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     // What the plugin says about the waiting, as `told` has it.
     await context.routeWebSocket(/\/ws/, ws => { const there = ws.connectToServer(); ws.onMessage(m => there.send(m)); there.onMessage(m => { if (told && typeof m === "string") for (const k of ["problem", "fix"]) m = m.replaceAll(JSON.stringify(told[0][k]), JSON.stringify(told[1][k])); if (told && typeof m === "string" && m.includes(JSON.stringify(told[1].problem))) m = m.replaceAll('"missing":false', '"missing":true'); ws.send(m); }); });
     // Never a page outside this computer.
     await context.route(u => !["127.0.0.1", "localhost"].includes(u.hostname), r => { opened.push(r.request().url()); return r.abort(); });
-    await context.addInitScript(theme => { try { localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" })); localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme })); } catch { /* none */ } }, colorScheme);
+    await context.addInitScript(([theme, hosts]) => { try { if (hosts) localStorage.setItem("@paseo:daemon-registry", hosts); localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" })); localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme })); } catch { /* none */ } }, [colorScheme, name.startsWith("two-hosts") ? hosts : null]);
     pages.push({ name, page: await context.newPage(), scale });
   }
   const settings = `http://127.0.0.1:${port}/settings/hosts/srv_voiceshots/plugins/voice/settings`, secrets = [TOKEN, "claimToken"];
-  /** One state in all six sizes at once. `marks`: what to look at. `before`: what a person does on the page first. */
+  /** One state in all sizes at once. `marks`: what to look at. `before`: what a person does on the page first. */
   const shot = async (name, marks, before, url = settings, wait = "voice-settings") => {
     await Promise.all(pages.map(async ({ name: size, page, scale }) => {
       const id = i => page.getByTestId(i).filter({ visible: true }).first();
@@ -86,8 +88,14 @@ try {
         for (const m of marks) { const b = await id(m).boundingBox(); if (b) boxes.push([b.x - 5, b.y - 5, b.width + 10, b.height + 10].map(v => Math.max(0, Math.round(v * scale))).join(",")); }
         const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
         const leak = await page.evaluate(k => { const t = document.body.innerText; return k.some(x => t.includes(x)); }, secrets);
+        // One frame around everything: with one host each group's box has it, with two the host's card does, and what is in a group begins below its name.
+        const off = await page.evaluate(two => !document.querySelector('[data-testid="voice-settings"]') ? [] : !document.querySelector('[data-testid="voice-settings"] [role="heading"]') ? ["no group names"] : [...document.querySelectorAll('[data-testid="voice-settings"] [role="heading"]')].flatMap(h => {
+          const card = h.nextElementSibling; let inner = card; while (inner && !parseFloat(getComputedStyle(inner).paddingLeft)) inner = inner.firstElementChild; if (!inner) return [`${h.textContent}: no box`];
+          const framed = parseFloat(getComputedStyle(card).borderLeftWidth) > 0, by = Math.round(inner.getBoundingClientRect().left + parseFloat(getComputedStyle(inner).paddingLeft) - h.getBoundingClientRect().left);
+          return framed !== two && Math.abs(by - (two ? 0 : 17)) <= 1 ? [] : [`${h.textContent}: ${framed ? "a frame" : "no frame"}, ${by} px in`];
+        }), size.startsWith("two-hosts"));
         await page.screenshot({ path: join(out, `${name}-${size}.png`) });
-        results.push({ shot: `${name}-${size}`, ok: !wide && !leak, wide, leak, boxes });
+        results.push({ shot: `${name}-${size}`, ok: !wide && !leak && !off.length, wide, leak, boxes, ...off.length ? { why: off.join("; ") } : {} });
       } catch (error) { await page.screenshot({ path: join(out, `${name}-${size}-FAILED.png`) }).catch(() => undefined); results.push({ shot: `${name}-${size}`, ok: false, why: String(error).slice(0, 300), boxes: [] }); }
     }));
     console.log("shot", name, results.filter(r => r.shot?.startsWith(`${name}-`)).map(r => r.ok ? "ok" : `NOT OK ${r.why ?? (r.leak ? "a key on the page" : "wider than the page")}`).join(", "));
@@ -145,7 +153,7 @@ try {
   const origin = (await view()).mcp.replace(/\/mcp$/, ""); let place = 1;
   // The button itself: it copies the address, and the page says what to do with it.
   const pasted = () => pages[0].page.evaluate(() => navigator.clipboard.readText());
-  // All six see the button before the first one presses it: they share one Paseo.
+  // They all see the button before the first one presses it: they share one Paseo.
   let ready = 0, all; const everybody = new Promise(r => { all = r; });
   await shot("12-add-in-chatgpt", ["voice-in-chatgpt"], async (_p, id) => { await id("voice-ChatGPT").waitFor(); if (++ready === pages.length) all(); await everybody; await id("voice-ChatGPT").click(); await id("voice-in-chatgpt").waitFor(); });
   check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));

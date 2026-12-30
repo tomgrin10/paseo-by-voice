@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Text, View, type TextStyle } from "react-native";
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { Button, errorText, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
-import { mono, raised } from "./theme";
+import { mono } from "./theme";
 
 /** What every part of the page is drawn with. */
 export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; copy: (value: string) => void };
@@ -14,8 +14,16 @@ export function useKit(theme: Theme, compact: boolean): Kit {
 }
 export const open = (url: string) => void openExternalUrl(url).catch(() => undefined);
 
-export function Card({ kit: { theme, compact }, children, testID }: { kit: Kit; children: ReactNode; testID?: string }) {
-  return <View testID={testID} style={{ ...raised(theme.colors), borderRadius: 10, backgroundColor: theme.colors.surface0, paddingHorizontal: compact ? 14 : 16, paddingVertical: 14, gap: 12 }}>{children}</View>;
+/**
+ * One box of the page. The frame is Paseo's: with a second host Paseo draws the page inside that host's card, takes the frames in it
+ * away and pulls them 16 px outward. A plugin can't ask whether that is so, but 16 px inside Paseo's own card are right in both cases.
+ */
+export function Card({ children, testID }: { kit: Kit; children: ReactNode; testID?: string }) {
+  return <SettingsCard testID={testID}><View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>{children}</View></SettingsCard>;
+}
+/** A group's name and what it holds. Paseo's SettingsSection has other distances inside a host's card, so this one brings none of its own: the page parts its groups. */
+export function Group({ kit: { theme: { colors }, compact }, title, children }: { kit: Kit; title: string; children: ReactNode }) {
+  return <View style={{ gap: 8 }}><Text accessibilityRole="header" style={{ color: colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 17 }}>{title}</Text>{children}</View>;
 }
 /** A number that stands both beside a line and at its place in a drawing. */
 export function Dot({ kit: { theme: { colors: c } }, n }: { kit: Kit; n: number }) {
