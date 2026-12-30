@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assistant, browser as cookies, pageOf } from "../tests/support/app.ts";
-import { fakeCloudflare, TOKEN } from "../tests/support/fake-cloudflare.ts";
+import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "../tests/support/fake-cloudflare.ts";
 
 const exec = promisify(execFile), sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
@@ -104,7 +104,18 @@ try {
   await act({ do: "chat", id: chat });
   // The address.
   await shot("5-address", ["voice-setup"]);
-  await shot("6-own-token", ["voice-setup"], (_p, id) => id("voice-hand").click());
+  await shot("6-own", ["voice-own"], (_p, id) => id("voice-hand").click());
+  // In an account they have. The box is empty once the token is sent, and the next question needs no second paste.
+  const own = async (_p, id) => { await id("voice-hand").click(); await id("voice-token").fill(TOKEN); await id("voice-make-with").click(); };
+  const byHand = async (what, mark, then) => { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await pages[0].page.goto(settings); await id("voice-hand").waitFor({ timeout: 40_000 }); await own(null, id); await id(mark).waitFor({ timeout: 20_000 }); check(`${what}: no token on the page, and nothing was made`, !await pages[0].page.getByTestId("voice-token").count() && !cf.calls.some(c => c.startsWith("PUT"))); await then(id); };
+  cf.accounts.push({ id: OTHER, name: "Dana's own" });
+  await act({ do: "make-with", token: TOKEN, account: null }); await until("which account", async () => (await view()).address.trouble?.accounts.length); await shot("6b-which-account", ["voice-accounts"]); await act({ do: "make-leave" });
+  await byHand("which account", "voice-accounts", async id => { await id(`voice-account-${ACCOUNT}`).click(); await id("voice-naming").waitFor({ timeout: 20_000 }); check("one press on the account, without a second paste", true); await id("voice-make-leave").click(); await id("voice-make").waitFor({ timeout: 20_000 }); });
+  cf.accounts.pop(); await act({ do: "make-with", token: TOKEN, account: null }); await until("the name", async () => (await view()).address.trouble?.naming); await shot("6c-its-name", ["voice-naming"]); await act({ do: "make-leave" });
+  check("nothing was made and no name was taken before the yes", cf.sub === null && !cf.calls.some(c => c.startsWith("PUT")));
+  cf.quiet = false; await byHand("its name", "voice-naming", async id => { await id("voice-naming-yes").click(); await until("ready in their account", async () => (await view()).address.state === "ready", 90_000); });
+  check("after the yes it is ready, without keeping it", (await view()).address.runsIn?.name === "Acme Example" && /^paseo-[0-9a-f]{8}$/.test(cf.sub)); await shot("6d-runs-in", ["voice-runs-in"]);
+  await act({ do: "remove", gone: true });
   cf.fail = ["POST", 429]; await act({ do: "make" }).catch(() => null); await until("Cloudflare's no", async () => (await view()).address.trouble);
   await shot("7-cloudflare-says-no", ["voice-trouble"]);
   let let_go; cf.hold = new Promise(r => { let_go = r; }); cf.quiet = true; await act({ do: "make" });

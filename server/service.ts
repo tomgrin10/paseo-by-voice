@@ -103,7 +103,8 @@ export class Service {
       this.settings.reads = a.do === "reads" ? { ...this.reads, all: a.all } : { ...this.reads, out: [...this.reads.out.filter(p => p.id !== a.id), ...(a.out ? [{ id: a.id, name: a.name }] : [])] };
       await this.write("settings.json", this.settings);
     } else if (a.do === "make") await this.address.makeQuick();
-    else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account);
+    else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account, a.naming);
+    else if (a.do === "make-leave") this.address.leave();
     else if (a.do === "kept") { await this.address.claimed(a.yes); await this.follow(); }
     else if (a.do === "cancel") this.signIn.close();
     else if (a.do === "disconnect") this.signIn.disconnect(a.id);

@@ -6,7 +6,7 @@ export const app = z.enum(["ChatGPT", "Claude"]);
 const words = z.object({ problem: z.string(), fix: z.string() });
 export const view = z.object({
   /** Who answers. `there`: it can. */ chat: z.object({ id: z.string(), title: z.string(), there: z.boolean() }).nullable(),
-  address: z.object({ state: z.enum(["none", "making", "starting", "keep", "ready"]), until: z.number().nullable(), claim: z.boolean(), trouble: words.extend({ accounts: z.array(z.object({ id: z.string(), name: z.string() })) }).nullable(), late: words.nullable(), gone: z.boolean(), old: z.boolean() }),
+  address: z.object({ state: z.enum(["none", "making", "starting", "keep", "ready"]), until: z.number().nullable(), claim: z.boolean(), trouble: words.extend({ accounts: z.array(z.object({ id: z.string(), name: z.string() })), /** The account has no workers.dev name. It is one for everything there, so nothing is done until the person says yes to this one. */ naming: z.object({ name: z.string(), account: z.object({ id: z.string(), name: z.string() }) }).nullable() }).nullable(), late: words.nullable(), gone: z.boolean(), old: z.boolean(), /** Which Cloudflare account it is in. */ runsIn: z.object({ name: z.string().nullable() }).nullable() }),
   line: z.enum(["off", "connecting", "connected", "replaced", "refused", "old"]),
   /** What the app is given. */ mcp: z.string().nullable(),
   connect: z.object({ app, until: z.number(), /** Typed on the page. */ page: z.string().nullable(), /** Said in the app. */ code: z.string().nullable(), waiting: z.number() }).nullable(),
@@ -20,7 +20,8 @@ export const chatsRpc = defineRpc({ name: "voice.chats", input: z.object({}), ou
 export const actInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("chat"), id: z.string().max(200).nullable() }),
   /** They read whose terms they accept with it. */ z.object({ do: z.literal("make") }),
-  z.object({ do: z.literal("make-with"), token: z.string().max(400), account: z.string().max(40).nullable() }),
+  z.object({ do: z.literal("make-with"), token: z.string().max(400), account: z.string().max(40).nullable(), /** They said yes to this workers.dev name. */ naming: z.string().max(40).optional() }),
+  /** They said no to a question about the account. */ z.object({ do: z.literal("make-leave") }),
   z.object({ do: z.literal("kept"), yes: z.boolean() }),
   z.object({ do: z.literal("cancel") }),
   z.object({ do: z.literal("disconnect"), id: z.string().max(40) }),

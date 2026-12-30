@@ -1,20 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { copyText, Icon, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actRpc, linkRpc, viewRpc, type Act, type View as Voice } from "../shared/contract.ts";
 import { Chats } from "./chats";
 import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
-import { Busy, Card, codeText, Dot, fieldStyle, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
+import { Busy, Card, codeText, Dot, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 import { Reads } from "./reads";
+import { OwnAccount } from "./where";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
-const KEY = ["voice", "view"], TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/", TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
+const KEY = ["voice", "view"], TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/";
 type App = "ChatGPT" | "Claude";
-type Page = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void; go: (to: App | "keep" | "cloudflare", id?: string) => void; /** What this page copied last. */ copied: string | null; copy: (text: string, say?: string) => void };
+export type Page = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void; go: (to: App | "keep" | "cloudflare", id?: string) => void; /** What this page copied last. */ copied: string | null; copy: (text: string, say?: string) => void };
 /** A new conversation, and nothing in the link: the digits don't belong in a browser's history. */
 const NEW_CHAT: Record<App, string> = { ChatGPT: "https://chatgpt.com/", Claude: "https://claude.ai/new" };
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -55,7 +56,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   </View>;
 }
 
-const Btn = ({ p: { kit, doing }, id, title, onPress, kind, icon, disabled }: { p: Page; id: string; title: string; onPress: () => void; kind?: "primary" | "secondary" | "ghost"; icon?: string; disabled?: boolean }) =>
+export const Btn = ({ p: { kit, doing }, id, title, onPress, kind, icon, disabled }: { p: Page; id: string; title: string; onPress: () => void; kind?: "primary" | "secondary" | "ghost"; icon?: string; disabled?: boolean }) =>
   <Button theme={kit.theme} compact={kit.compact} title={title} kind={kind} icon={icon} onPress={onPress} {...pressed(doing, id, disabled)} testID={`voice-${id}`} />;
 
 function Who(p: Page) {
@@ -83,7 +84,7 @@ function SetUp(p: Page) {
   </Card>;
 }
 function Address(p: Page) {
-  const { kit, v: { address: a }, go, act } = p, { t, compact, theme } = kit, left = useLeft(a.state === "keep" ? a.until : null), [hand, setHand] = useState(false), [token, setToken] = useState("");
+  const { kit, v: { address: a }, go, act } = p, { t } = kit, left = useLeft(a.state === "keep" ? a.until : null), [hand, setHand] = useState(false), /** Here only for the next question, and gone with this part of the page. */ token = useRef(""), own = hand || !!a.trouble && (!!a.trouble.naming || a.trouble.accounts.length > 0);
   const trouble = a.trouble ? <Warning kit={kit} tone="danger" words={`${a.trouble.problem} ${a.trouble.fix}`} testID="voice-trouble" /> : null;
   if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /></View></>;
   if (a.state === "making") return <Busy kit={kit} words="Making it. This takes up to a minute." />;
@@ -93,17 +94,10 @@ function Address(p: Page) {
     <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /><Btn p={p} id="kept" title="I pressed Claim" onPress={() => act({ do: "kept", yes: true }, "kept")} /></View>
     <Text style={t.meta}>{`${left}, then Cloudflare deletes it. Whoever opens that page can take it, so don't send it to anybody.`}</Text>
   </>;
-  if (hand) return <>
-    {trouble}
-    <Lines kit={kit} lines={["Open Cloudflare's page below and press Continue to summary, then Create Token.", "Copy the token and paste it here. It is used once and not kept."]} />
-    <Link kit={kit} title="Cloudflare: make a token" url={`${TOKENS}?permissionGroupKeys=${encodeURIComponent(JSON.stringify([{ key: "workers_scripts", type: "edit" }, { key: "account_settings", type: "read" }]))}&accountId=*&zoneId=all&name=${encodeURIComponent("Paseo by voice")}`} />
-    <View style={{ flexDirection: "row", gap: 10 }}><TextInput accessibilityLabel="Cloudflare token" secureTextEntry autoCorrect={false} autoCapitalize="none" value={token} onChangeText={setToken} placeholder="Token" placeholderTextColor={theme.colors.foregroundMuted} style={fieldStyle(kit)} testID="voice-token" /></View>
-    {a.trouble?.accounts.length ? <View style={row}>{a.trouble.accounts.map(x => <Btn key={x.id} p={p} id={`account-${x.id}`} title={x.name} disabled={!token.trim()} onPress={() => { act({ do: "make-with", token, account: x.id }, `account-${x.id}`); setToken(""); }} />)}</View>
-      : <View style={row}><Btn p={p} id="make-with" title="Set it up" kind="primary" disabled={!token.trim()} onPress={() => { act({ do: "make-with", token, account: null }); if (!compact) setToken(""); }} /><Btn p={p} id="back" title="Back" kind="ghost" onPress={() => setHand(false)} /></View>}
-  </>;
+  if (own) return <OwnAccount {...p} token={token} onBack={() => setHand(false)} />;
   return <>
     {trouble}
-    <View style={row}><Btn p={p} id="make" title="Set it up" kind="primary" onPress={() => act({ do: "make" })} /><Btn p={p} id="hand" title="Use a Cloudflare token" kind="ghost" onPress={() => setHand(true)} /></View>
+    <View style={row}><Btn p={p} id="make" title="Set it up" kind="primary" onPress={() => act({ do: "make" })} /><Btn p={p} id="hand" title="Use an account I have" onPress={() => setHand(true)} /></View>
     <Text style={t.meta}>It's free. By pressing Set it up you accept Cloudflare's <Link kit={kit} title="terms" url={TERMS} /> and <Link kit={kit} title="privacy policy" url={PRIVACY} />.</Text>
   </>;
 }
@@ -201,7 +195,9 @@ function Remove(p: Page) {
   const { kit, act, go } = p, { t, theme: { colors: c } } = kit, [asked, setAsked] = useState(false), [apps, setApps] = useState(false), [cloud, setCloud] = useState(false);
   const Tick = ({ on, set, id, children }: { on: boolean; set: (v: boolean) => void; id: string; children: ReactNode }) => <Pressable testID={`voice-tick-${id}`} accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on} onPress={() => set(!on)} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", minHeight: kit.compact ? 44 : 24 }}>
     <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text style={[t.body, { flex: 1 }]}>{children}</Text></Pressable>;
+  const at = p.v.address.runsIn;
   return <SettingsSection title="Your address"><Card kit={kit} testID="voice-remove">
+    {at && !asked ? <View testID="voice-runs-in" style={{ flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{at.name ? `Runs in ${at.name}` : "Runs in your Cloudflare account"}</Text><Text style={t.meta}>{`The program is in ${at.name ? "this Cloudflare account" : "the account you kept it in"}. Whoever manages it could read along and speak in your name. Another account means another address: remove this one first, and then set it up and add it in ChatGPT or Claude again.`}</Text></View><Btn p={p} id="runs-in" title="Open Cloudflare" icon="ExternalLink" onPress={() => go("cloudflare", "runs-in")} /></View> : null}
     {!asked ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>Remove everything</Text><Text style={t.meta}>Disconnects the apps and lets go of the address at Cloudflare.</Text></View><Btn p={p} id="remove-ask" title="Remove" onPress={() => setAsked(true)} /></View>
       : <>
         <Text style={t.body}>Do these two yourself first. If an app still had the address later, it could send your words to whoever has it then.</Text>

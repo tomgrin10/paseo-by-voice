@@ -7,7 +7,7 @@ import { Address } from "../server/relay/place.ts";
 import type { SocketLike } from "../server/relay/line.ts";
 import { LATE_MS, Line, type LineState } from "../server/relay/line.ts";
 import { makeKey, proof, PROTOCOL, publicKey, sign, type Answer, type FromComputer, type FromRelay } from "../shared/wire.ts";
-import { fakeCloudflare, TOKEN } from "./support/fake-cloudflare.ts";
+import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "./support/fake-cloudflare.ts";
 import { until } from "./support/until.ts";
 
 async function setup(t: TestContext) {
@@ -28,7 +28,7 @@ test("nothing real is connected before it was kept, and it has to prove itself a
 });
 test("somebody else's relay at the address isn't taken for it", async t => {
   const { a, s, cf } = await setup(t), other = await setup(t);
-  await other.a.make(TOKEN, null); await other.a.idle(); await other.state("ready");
+  other.cf.sub = cf.sub = "acme-example"; await other.a.make(TOKEN, null); await other.a.idle(); await other.state("ready");
   await a.make(TOKEN, null); await a.idle(); const door = (await (other.a as any).read()).door; s.there = () => other.cf.here(`wss://${other.cf.script}.${other.cf.sub}.workers.dev/paseo/${door}`);
   for (let n = 0; n < 3; n++) { (a as any).looked = 0; await a.view(); await a.idle(); } assert.equal((await a.view()).state, "starting"); assert.ok(cf.script);
 });
@@ -83,9 +83,42 @@ function liar(): SocketLike {
 }
 let said: string[] = [];
 test("whoever answers at the address without the relay's key gets nothing but a hello", async t => {
-  const { a, state, s } = await setup(t); await a.make(TOKEN, null); await a.idle(); (a as any).o.open = liar;
+  const { a, state, s, cf } = await setup(t); cf.sub = "acme-example"; await a.make(TOKEN, null); await a.idle(); (a as any).o.open = liar;
   for (let n = 0; n < 2; n++) { (a as any).looked = 0; await a.view(); await a.idle(); } assert.equal((await a.view()).state, "starting"); assert.ok(state && s);
   said = []; let asked = 0; const line = new Line({ open: liar, ask: async () => { asked++; return { status: 200, headers: {}, body: "" }; }, sent: () => undefined, keys: () => ["a key"], until: () => 1, backoff: { min: 5, max: 5 } });
   line.start({ url: "wss://x.example", relayKey: publicKey(await makeKey()), key: await makeKey() });
   await until("it tried again", () => said.length > 2); assert.deepEqual([...new Set(said)], ["hello"]); assert.equal(asked, 0); assert.equal(line.state, "connecting"); await line.stop();
+});
+
+const puts = (cf: { calls: string[] }) => cf.calls.filter(c => c.startsWith("PUT")).length;
+test("in an account they have: it is ready without keeping it, the page says which account, and the token is nowhere", async t => {
+  const { a, cf, state, directory } = await setup(t); cf.sub = "acme-example"; await a.make(TOKEN, null); await a.idle(); assert.equal((await a.view()).state, "starting"); await state("ready");
+  assert.deepEqual((await a.view()).runsIn, { name: "Acme Example" }); assert.ok((await a.origin())!.endsWith(".acme-example.workers.dev")); assert.equal(cf.calls.includes("PUT /workers/subdomain"), false);
+  assert.equal((await readFile(join(directory, "address.json"), "utf8")).includes(TOKEN), false);
+});
+test("one made without a token says where it is only once it is kept, and without a name", async t => {
+  const { a, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); assert.equal((await a.view()).runsIn, null); await a.claimed(true); await state("ready"); assert.deepEqual((await a.view()).runsIn, { name: null });
+});
+test("a token for several accounts: nothing is made before the person chose one", async t => {
+  const { a, cf } = await setup(t); cf.sub = "acme-example"; cf.accounts.push({ id: OTHER, name: "Second" }); await a.make(TOKEN, null); await a.idle();
+  assert.deepEqual((await a.view()).trouble!.accounts.map(x => x.name), ["Acme Example", "Second"]); assert.equal(puts(cf), 0); await a.make(TOKEN, ACCOUNT); await a.idle(); assert.ok(cf.script); assert.equal((await a.view()).trouble, null);
+});
+test("an account without a workers.dev name gets one only after a yes: the proposed one, for its account, once", async t => {
+  const { a, cf, directory } = await setup(t), go = async (account: string | null = ACCOUNT, name?: string, on = a) => { await on.make(TOKEN, account, name); await on.idle(); return (await on.view()).trouble?.naming ?? null; };
+  const first = (await go(null))!; assert.match(first.name, /^paseo-[0-9a-f]{8}$/); assert.deepEqual([first.account, puts(cf), cf.sub], [{ id: ACCOUNT, name: "Acme Example" }, 0, null]);
+  // Not one that somebody else brings, not another account's, not after No, not after a restart.
+  for (const name of ["paseo-deadbeef", "acme-example", ""]) assert.ok(await go(ACCOUNT, name)); assert.equal(puts(cf), 0);
+  cf.accounts.push({ id: OTHER, name: "Second" }); let it = (await go())!; await go(OTHER, it.name); assert.equal(puts(cf), 0);
+  it = (await go())!; a.leave(); assert.equal((await a.view()).trouble, null); const anew = (await go(ACCOUNT, it.name))!; assert.notEqual(anew.name, it.name);
+  const later = new Address({ directory, base: cf.base }); assert.notEqual((await go(ACCOUNT, anew.name, later))!.name, anew.name); await later.stop(); assert.deepEqual([puts(cf), cf.sub], [0, null]);
+  assert.equal(await go(ACCOUNT, anew.name), null); assert.equal(cf.sub, anew.name); assert.ok(cf.script);
+});
+for (const [what, status, body] of [["a refusal", 400, { success: false, result: null, errors: [{ code: 1, message: "odd" }] }], ["not found, for another reason", 404, { success: false, result: null, errors: [{ code: 7003, message: "no route" }] }], ["no success", 200, { success: false, result: null, errors: [{ code: 1, message: "odd" }] }], ["nothing", 200, { success: true, result: null, errors: [] }], ["no JSON", 200, null]] as const)
+test(`an account whose name Cloudflare doesn't tell is never given a new one: ${what}`, async t => {
+  const { a, cf } = await setup(t), real = globalThis.fetch; let odd = true; t.after(() => { globalThis.fetch = real; }); const go = async (name?: string) => { await a.make(TOKEN, ACCOUNT, name); await a.idle(); return (await a.view()).trouble!; };
+  globalThis.fetch = (async (u: string, o?: RequestInit) => odd && (o?.method ?? "GET") === "GET" && String(u).endsWith("/workers/subdomain") ? new Response(body ? JSON.stringify(body) : "<html>", { status }) : real(u, o)) as never;
+  cf.sub = "acme-example"; const v = await go(); assert.equal(v.naming, null); assert.match(v.problem, /didn't say whether/); assert.match(v.fix, /Nothing was changed\. Try again/);
+  odd = false; cf.sub = null; const { name } = (await go()).naming!; odd = true; cf.sub = "acme-example"; assert.match((await go(name)).problem, /didn't say whether/); assert.deepEqual([cf.sub, puts(cf)], ["acme-example", 0]);
+  // And one it has by now stays, whatever was said yes to.
+  odd = false; cf.sub = null; const late = (await go()).naming!; cf.sub = "theirs"; await a.make(TOKEN, ACCOUNT, late.name); await a.idle(); assert.equal(cf.sub, "theirs"); assert.equal(cf.calls.includes("PUT /workers/subdomain"), false);
 });

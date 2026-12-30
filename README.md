@@ -12,7 +12,7 @@ You say "Ask Paseo what needs me today". Your words go to one chat that you pick
 It needs Paseo 0.23 or newer. Everything happens in Paseo, Settings, Paseo by voice:
 
 1. **Choose who hears you.** One chat, and only that one answers.
-2. **Your own address on the internet.** One press puts a small program at Cloudflare, and a second one makes the account yours. It is free. Your computer stays closed to the internet.
+2. **Your own address on the internet.** One press puts a small program at Cloudflare, and a second one makes the account yours. Or it goes into a Cloudflare account you already have. It is free. Your computer stays closed to the internet.
 3. **Add it in ChatGPT or Claude.** Once, on a computer. After that it works in the app on your phone too. On ChatGPT Business only an owner or admin can add it.
 4. **Say six digits.** Settings shows them and you say them to Paseo in the app. Until then the new connection reaches nothing.
 

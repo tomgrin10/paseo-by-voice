@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readJson, writeFileAtomic } from "../files-atomic.ts";
 import { makeKey, proof, PROTOCOL, publicKey, random, sign, verify, type FromComputer, type FromRelay, type Jwk } from "../../shared/wire.ts";
-import { CloudflareError, CURRENT, isOlder, place, relayFront, takeDown, type Account, type Placed } from "./cloudflare-api.ts";
+import { CloudflareError, CURRENT, isOlder, place, relayFront, takeDown, type Account, type Naming, type Placed } from "./cloudflare-api.ts";
 import type { LineState, Place, SocketLike } from "./line.ts";
 import { whyNot } from "./reach.ts";
 import { temporaryAccount } from "./temporary.ts";
@@ -18,8 +18,8 @@ type File = Placed & {
   /** Made without signing in: Cloudflare deletes it at `until` unless the person keeps it. `keep`: gone with the hour or their yes. */ temporary?: { until: number; keep: { claim: string; token: string } | null };
   /** Kept by the person's word: until this hour is over an answer proves nothing. */ unproven?: number;
 };
-export type Trouble = { problem: string; fix: string; accounts: Account[] };
-export type PlaceView = { state: "none" | "making" | "starting" | "keep" | "ready"; /** Until when it has to be kept. */ until: number | null; claim: boolean; trouble: Trouble | null; late: { problem: string; fix: string } | null; /** The hour is over and it doesn't answer. */ gone: boolean; old: boolean };
+export type Trouble = { problem: string; fix: string; accounts: Account[]; /** What the person has to say yes to first. */ naming: Naming | null };
+export type PlaceView = { state: "none" | "making" | "starting" | "keep" | "ready"; /** Until when it has to be kept. */ until: number | null; claim: boolean; trouble: Trouble | null; late: { problem: string; fix: string } | null; /** The hour is over and it doesn't answer. */ gone: boolean; old: boolean; /** Which account it is in. Null: none yet, or it isn't kept yet. `name`: null when Cloudflare never said it. */ runsIn: { name: string | null } | null };
 const LOOK_MS = 3_000, HELLO_MS = 8_000, LATE_MS = 4 * 60_000, WHY_MS = 30_000, GONE_MS = 60_000;
 
 export class Address {
@@ -43,12 +43,12 @@ export class Address {
   async view(): Promise<PlaceView> {
     let f = await this.read(); const now = this.now();
     if (f?.temporary?.keep && f.temporary.until <= now) f = await this.change(f => f.temporary?.keep && f.temporary.until <= now ? { ...f, temporary: { ...f.temporary, keep: null } } : f);
-    if (!f) return { state: this.making ? "making" : "none", until: null, claim: false, trouble: this.trouble, late: null, gone: false, old: false };
+    if (!f) return { state: this.making ? "making" : "none", until: null, claim: false, trouble: this.trouble, late: null, gone: false, old: false, runsIn: null };
     const dead = !!f.temporary && f.temporary.until <= now;
     // A new address takes a while until it answers. Looked at only while somebody looks here.
     if ((!f.up || f.unproven && f.unproven <= now) && !dead && !this.looking && Date.now() - this.looked > LOOK_MS) this.look(f);
     if (!f.up && !dead && now - f.put > LATE_MS && Date.now() - this.asked > WHY_MS) this.ask(f.host);
-    return { state: !f.up ? "starting" : f.temporary ? "keep" : "ready", until: f.temporary?.until ?? null, claim: !!f.temporary?.keep, trouble: this.trouble, late: f.up ? null : this.late, gone: dead || !!f.unproven && this.missing !== null && Date.now() - this.missing > (this.o.goneMs ?? GONE_MS), old: isOlder(f.code) };
+    return { state: !f.up ? "starting" : f.temporary ? "keep" : "ready", until: f.temporary?.until ?? null, claim: !!f.temporary?.keep, trouble: this.trouble, late: f.up ? null : this.late, gone: dead || !!f.unproven && this.missing !== null && Date.now() - this.missing > (this.o.goneMs ?? GONE_MS), old: isOlder(f.code), runsIn: f.temporary ? null : { name: f.name ?? null } };
   }
   /** Nobody waits for it: the next look has it. */
   private look(f: File): void {
@@ -68,24 +68,29 @@ export class Address {
   private ask(host: string): void { this.asked = Date.now(); void (this.o.why ?? whyNot)(relayFront(host, this.o.base)).then(late => { if (this.file?.host === host) this.late = late; }, () => undefined); }
 
   /** With a token of the person's own account. Answers at once; `view` shows how it goes on. */
-  make(token: string, account: string | null): Promise<void> { return this.begin(async () => ({ token, account })); }
+  make(token: string, account: string | null, /** The workers.dev name the person agreed to. Only the one that was just proposed counts, and only for its account. */ name?: string | null): Promise<void> {
+    const asked = this.trouble?.naming, naming = asked && asked.name === name ? asked : null;
+    return this.begin(async () => ({ token, account, naming }));
+  }
+  /** The person said no to a question. */
+  leave(): void { if (!this.making) this.trouble = null; }
   /** Without one: an account Cloudflare makes for this, which the person then keeps. They accepted its terms by the press that began this. */
   makeQuick(): Promise<void> {
     const stop = this.stopping = new AbortController();
     return this.begin(async () => { const t = await temporaryAccount({ base: this.o.base, signal: stop.signal, now: this.now }); return { token: t.token, account: t.account, own: true, temporary: { until: t.until, keep: { claim: t.claim, token: t.token } } }; });
   }
-  private async begin(where: () => Promise<{ token: string; account: string | null; own?: boolean; temporary?: File["temporary"] }>): Promise<void> {
+  private async begin(where: () => Promise<{ token: string; account: string | null; own?: boolean; naming?: Naming | null; temporary?: File["temporary"] }>): Promise<void> {
     if (this.making) return;
     if (await this.read()) throw new Error("There is an address already.");
     if (this.making) return;
     this.trouble = null; this.late = null; this.missing = null;
     this.making = (async () => {
-      const key = await makeKey(), relay = await makeKey(), door = random(32), { token, account, own, temporary } = await where();
-      const placed = await place({ token, account, own, base: this.o.base, env: { DOOR: door, KEY: JSON.stringify(relay), OWNER: publicKey(key) } });
+      const key = await makeKey(), relay = await makeKey(), door = random(32), { token, account, own, naming, temporary } = await where();
+      const placed = await place({ token, account, own, naming, base: this.o.base, env: { DOOR: door, KEY: JSON.stringify(relay), OWNER: publicKey(key) } });
       // One that isn't written down here helps nobody, and somebody could find it.
       try { await this.one(() => this.save({ version: 1, ...placed, ...(temporary ? { temporary } : {}), door, relayKey: publicKey(relay), key, up: false, code: CURRENT, put: this.now() })); } catch (error) { await takeDown({ token, ...placed, own, base: this.o.base }).catch(() => undefined); throw error; }
     })().catch((error: unknown) => {
-      this.trouble = error instanceof CloudflareError ? { problem: error.message, fix: error.fix, accounts: error.accounts } : { problem: "The address couldn't be made.", fix: "Try again.", accounts: [] };
+      this.trouble = error instanceof CloudflareError ? { problem: error.message, fix: error.fix, accounts: error.accounts, naming: error.naming } : { problem: "The address couldn't be made.", fix: "Try again.", accounts: [], naming: null };
     }).finally(() => { this.making = null; });
   }
   async idle(): Promise<void> { await this.making; await this.looking; await this.line; }
