@@ -21,9 +21,9 @@ test("nothing real is connected before it was kept, and it has to prove itself a
   const { a, s, state, cf, directory } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep");
   assert.equal(await a.place(), null); assert.equal(await a.origin(), null);
   const real = s.there; s.there = () => "http://127.0.0.1:9/"; await a.claimed(true); await a.view(); await a.idle();
-  assert.equal(await a.place(), null, "it doesn't answer: maybe somebody else has it"); assert.equal(await a.claimLink(), null); assert.doesNotMatch(await readFile(join(directory, "address.json"), "utf8"), /claimToken|temporary/);
-  s.there = real; await state("ready"); assert.ok(await a.place());
-  s.now += 61 * 60_000; s.there = () => "http://127.0.0.1:9/"; await until("said to be gone", async () => { (a as any).looked = 0; return (await a.view()).gone; });
+  assert.equal(await a.place(), null, "it doesn't answer: maybe somebody else has it"); assert.match((await a.claimLink())!, /claimToken/, "said too early, they can go back to it"); assert.doesNotMatch(await readFile(join(directory, "address.json"), "utf8"), /temporary/);
+  s.there = real; await state("ready"); assert.ok(await a.place()); assert.ok(await a.claimLink()); const v = await a.view(); assert.equal(v.claim, true); assert.ok(v.until! > s.now);
+  s.now += 61 * 60_000; assert.equal(await a.claimLink(), null); s.there = () => "http://127.0.0.1:9/"; assert.deepEqual((({ claim, until }) => [claim, until])(await a.view()), [false, null]); assert.doesNotMatch(await readFile(join(directory, "address.json"), "utf8"), /claimToken/, "gone with the hour"); await until("said to be gone", async () => { (a as any).looked = 0; return (await a.view()).gone; });
   s.there = real; await until("there after all", async () => { (a as any).looked = 0; return !(await a.view()).gone; }); assert.ok(cf.relay);
 });
 test("somebody else's relay at the address isn't taken for it", async t => {
@@ -35,6 +35,25 @@ test("somebody else's relay at the address isn't taken for it", async t => {
 test("not kept: it is deleted, and after the hour nobody can say yes any more", async t => {
   const { a, s, state, cf } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(false); assert.equal((await a.view()).state, "none"); assert.equal(cf.script, null);
   await a.makeQuick(); await a.idle(); await state("keep"); s.now += 61 * 60_000; assert.equal(await a.claimLink(), null); assert.equal((await a.view()).gone, true); await a.claimed(true); assert.equal((await a.view()).state, "none"); assert.equal(await a.place(), null);
+});
+test("back at every step: what is being made is stopped or taken away, and the other way can be chosen at once", async t => {
+  const { a, state, cf } = await setup(t), none = async () => { const v = await a.view(); assert.deepEqual([v.state, v.trouble], ["none", null]); };
+  // While it is uploaded, and the next one is begun before that is over.
+  let go = () => {}; cf.hold = new Promise<void>(r => { go = r; }); await a.makeQuick(); await until("it is being uploaded", () => cf.calls.some(c => c.startsWith("PUT"))); assert.equal((await a.view()).state, "making");
+  await a.claimed(false); await none(); cf.sub = "acme-example"; const next = a.make(TOKEN, null); go(); cf.hold = null; await next; await a.idle(); await state("ready"); assert.deepEqual((await a.view()).runsIn, { name: "Acme Example" });
+  await a.claimed(false); assert.equal((await a.view()).state, "ready", "once it is ready, removing asks first"); await a.remove(null);
+  // At once, and then nothing was made at all.
+  const before = cf.calls.filter(c => c.startsWith("PUT")).length; void a.makeQuick(); await until("it began", async () => (await a.view()).state === "making"); await a.claimed(false); await none(); await a.idle(); await none(); assert.equal(cf.calls.filter(c => c.startsWith("PUT")).length, before);
+  // In their own account, before it answers: only forgotten here.
+  cf.quiet = true; await a.make(TOKEN, null); await a.idle(); assert.equal((await a.view()).state, "starting"); await a.claimed(false); await none();
+  // And one that was just written down.
+  const save = (a as any).save.bind(a); (a as any).save = async (f: unknown) => { await save(f); delete (a as any).save; (a as any).run.left = true; }; await a.make(TOKEN, null); await a.idle(); await none(); assert.equal(cf.script, null);
+});
+test("a yes that was too early can be taken back until the hour is over, and then no more", async t => {
+  const { a, s, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(true); await state("ready"); await a.claimed(true); assert.equal((await a.view()).state, "ready"); await a.claimed(false); assert.equal((await a.view()).state, "none"); assert.equal(await a.claimLink(), null);
+  await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(true); await state("ready"); s.now += 61 * 60_000; await a.claimed(false); assert.notEqual((await a.view()).state, "none"); await a.idle();
+  // In an account they had already there is nothing to take back.
+  const own = await setup(t); own.cf.sub = "acme-example"; await own.a.make(TOKEN, null); await own.a.idle(); await own.state("ready"); assert.equal((await own.a.view()).claim, false); await own.a.claimed(false); assert.equal((await own.a.view()).state, "ready");
 });
 test("what couldn't be written down is taken away again, and Cloudflare's no is said without a token", async t => {
   const { a, s, cf } = await setup(t); (a as any).save = async () => { throw new Error("disk full"); }; await a.makeQuick(); await a.idle(); assert.equal(cf.script, null); assert.match((await a.view()).trouble!.problem, /couldn't be made/);

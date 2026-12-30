@@ -117,14 +117,15 @@ export class Talk {
     if (!c.gives) return;
     // Everything since the person spoke last belongs together: the app says it at once, or a "yes" can be about any of it. While the
     // app looks things up itself, the person speaks without us knowing, so there a pause ends it too.
-    const g = c.gives, was = this.given.get(c.connection), near = was && was.at >= (this.spoke.get(c.connection) ?? 0) && !(this.o.quick?.() && c.t.at - was.at >= PAUSE_MS) ? was : null;
+    // Since a restart nobody knows what was given before, until the person spoke.
+    const g = c.gives, spoke = this.spoke.get(c.connection), was = this.given.get(c.connection), near = was && was.at >= (spoke ?? 0) && !(this.o.quick?.() && c.t.at - was.at >= PAUSE_MS) ? was : null;
     const strange = !!near && near.agent !== null && g.agent !== null && near.agent !== g.agent, old = near && !strange ? near.answers.filter(a => !g.answers.some(b => b.turn === a.turn)) : [], answers = [...old, ...g.answers];
-    this.given.set(c.connection, { agent: g.agent ?? (old.length ? near!.agent : null), at: this.now(), answers: answers.slice(-MAX_ANSWERS), other: g.other || !!near?.other || strange || answers.length > MAX_ANSWERS });
+    this.given.set(c.connection, { agent: g.agent ?? (old.length ? near!.agent : null), at: this.now(), answers: answers.slice(-MAX_ANSWERS), other: g.other || !!near?.other || strange || !spoke || answers.length > MAX_ANSWERS });
   }
   /** What the app has isn't known until the person said something and it was given something after that. */
   private lose(connection: string): void { this.given.set(connection, { agent: null, at: this.now(), answers: [], other: true, unknown: true }); }
   /** The line broke, or a request came too late: the relay answered the app by itself, and doesn't say whom. */
-  broke(): void { for (const c of this.given.keys()) this.lose(c); }
+  broke(): void { for (const c of new Set([...this.given.keys(), ...this.spoke.keys()])) this.lose(c); }
   private keepTimes(call: number, ok: boolean, answers: number): void {
     const c = this.clock.get(call)?.t; if (!c) return;
     this.clock.delete(call); Object.assign(c, { sent: this.now() - c.at, ok, answers });

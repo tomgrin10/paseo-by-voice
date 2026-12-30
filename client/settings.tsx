@@ -92,28 +92,65 @@ function Who(p: Page) {
 
 /** The three steps, one open at a time. */
 function SetUp(p: Page) {
-  const { kit, v } = p, ready = v.address.state === "ready", now = !v.chat ? 0 : !ready ? 1 : v.connect?.waiting ? 3 : 2;
+  const { kit, v } = p, /** They want to put it into an account they have. */ [hand, setHand] = useState(false), ready = v.address.state === "ready", now = !v.chat ? 0 : !ready ? 1 : v.connect?.waiting ? 3 : 2;
   return <Card kit={kit} testID="voice-setup">
     <Ended {...p} />
     <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={ready ? "done" : now === 1 ? "now" : "later"}>
-      {!v.chat ? null : ready ? <LineState {...p} /> : <Address {...p} />}
+      {!v.chat ? null : ready ? <><LineState {...p} /><StillClaim {...p} onOwn={() => setHand(true)} /></> : <Address {...p} hand={hand} setHand={setHand} />}
     </Step>
     <Step kit={kit} n={2} title="Add it in ChatGPT or Claude" hint="Do this once on a computer. After that it works in the app on your phone too." state={now === 2 ? "now" : now > 2 ? "done" : "later"}>{now === 2 ? <AddIt {...p} /> : null}</Step>
     <Step kit={kit} n={3} title="Say the digits" hint="So Paseo knows that it's you and nobody else." state={now === 3 ? "now" : "later"}>{now === 3 ? <SayIt {...p} /> : null}</Step>
   </Card>;
 }
-function Address(p: Page) {
-  const { kit, v: { address: a }, go, act } = p, { t } = kit, left = useLeft(a.state === "keep" ? a.until : null), [hand, setHand] = useState(false), /** Here only for the next question, and gone with this part of the page. */ token = useRef(""), own = hand || !!a.trouble && (!!a.trouble.naming || a.trouble.accounts.length > 0);
+/** Cloudflare's own page can say no, so nothing goes on before the person saw it in their account. */
+function Claim({ onOwn, back, ...p }: Page & { /** The next thing they see is where the token goes. */ onOwn: () => void; back: ReactNode }) {
+  const { kit, v: { address: a }, go, act } = p, { t } = kit, left = useLeft(a.until), [failed, setFailed] = useState(false);
+  if (failed) return <ItFailed {...p} onOwn={onOwn} onBack={() => setFailed(false)} />;
+  return <>
+    <Text style={t.body}>Now make it yours. Cloudflare's page opens: sign in or make a free account there, and press Claim.</Text>
+    <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /></View>
+    <Text style={t.meta}>{`${left}, then Cloudflare deletes it. Whoever opens that page can take it, so don't send it to anybody.`}</Text>
+    <View testID="voice-claimed" style={{ gap: 8, borderTopWidth: 1, borderTopColor: kit.theme.colors.border, paddingTop: 10 }}>
+      <View style={{ gap: 2 }}><Text style={t.label}>Does Cloudflare show it in your account?</Text><Text style={t.meta}>If Cloudflare says that something went wrong, it isn't yours yet.</Text></View>
+      <View style={row}><Btn p={p} id="kept" title="Yes, it's there" onPress={() => act({ do: "kept", yes: true }, "kept")} /><Btn p={p} id="failed" title="It didn't work" onPress={() => setFailed(true)} /></View>
+    </View>
+    {back}
+  </>;
+}
+/** An account they have needs no Claim, so it comes first. Both throw this address away. */
+function ItFailed({ onOwn, onBack, ...p }: Page & { onOwn: () => void; onBack: () => void }) {
+  const { kit, act } = p, { t } = kit;
+  return <View testID="voice-claim-failed" style={{ gap: 10 }}>
+    <Text style={t.label}>It didn't work</Text>
+    <Text style={t.body}>Reload Cloudflare's page and press Claim once more. If that doesn't help, use a Cloudflare account you have, or one you just made there: that way needs no Claim.</Text>
+    <View style={row}>
+      <Btn p={p} id="failed-own" title="Use an account I have" kind="primary" onPress={() => { onOwn(); act({ do: "kept", yes: false }, "failed-own"); }} />
+      <Btn p={p} id="failed-again" title="Start again" onPress={() => act({ do: "kept", yes: false }, "failed-again")} />
+      <Btn p={p} id="failed-back" title="Back to Claim" icon="ChevronLeft" kind="ghost" onPress={onBack} />
+    </View>
+    <Text style={t.meta}>The first two throw this address away. Nothing uses it yet.</Text>
+  </View>;
+}
+/** They said that it's theirs. While the hour lasts they can still go back, and later nobody can. */
+function StillClaim({ onOwn, ...p }: Page & { /** Missing: an app is connected, so it can only be removed. */ onOwn?: () => void }) {
+  const { kit, v: { address: a }, go } = p, { t } = kit, left = useLeft(a.claim ? a.until : null), [failed, setFailed] = useState(false);
+  if (!a.claim || a.state === "keep") return null;
+  if (failed && onOwn) return <ItFailed {...p} onOwn={onOwn} onBack={() => setFailed(false)} />;
+  return <View testID="voice-still-claim" style={{ gap: 8 }}>
+    <Text style={t.meta}>{`Not sure that Cloudflare shows it in your account? ${left}. If it isn't yours by then, Cloudflare deletes it.`}</Text>
+    <View style={row}><Btn p={p} id="keep-again" title="Open the claim page again" icon="ExternalLink" onPress={() => go("keep", "keep-again")} />{onOwn ? <Btn p={p} id="kept-undo" title="It didn't work" kind="ghost" onPress={() => setFailed(true)} /> : null}</View>
+  </View>;
+}
+function Address({ hand, setHand, ...p }: Page & { hand: boolean; setHand: (v: boolean) => void }) {
+  const { kit, v: { address: a }, go, act } = p, { t } = kit, /** Here only for the next question, and gone with this part of the page. */ token = useRef(""), own = hand || !!a.trouble && (!!a.trouble.naming || a.trouble.accounts.length > 0);
   useEffect(() => { if (a.state !== "none" && a.state !== "making") token.current = ""; }, [a.state]);
   const trouble = a.trouble ? <Warning kit={kit} tone="danger" words={`${a.trouble.problem} ${a.trouble.fix}`} testID="voice-trouble" /> : null;
-  if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /></View></>;
-  if (a.state === "making") return <Busy kit={kit} words="Making it. This takes up to a minute." />;
-  if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} /> : null}<Busy kit={kit} words="It's there. Waiting until it answers, which takes a minute or two." /></>;
-  if (a.state === "keep") return <>
-    <Text style={t.body}>Now make it yours. Cloudflare's page opens: sign in or make a free account there, and press Claim.</Text>
-    <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /><Btn p={p} id="kept" title="I pressed Claim" onPress={() => act({ do: "kept", yes: true }, "kept")} /></View>
-    <Text style={t.meta}>{`${left}, then Cloudflare deletes it. Whoever opens that page can take it, so don't send it to anybody.`}</Text>
-  </>;
+  // Nothing uses it yet, so it needs no question.
+  const back = <View style={row}><Btn p={p} id="go-back" title="Go back" icon="ChevronLeft" kind="ghost" onPress={() => { setHand(false); act({ do: "kept", yes: false }, "go-back"); }} />{a.state === "starting" && a.runsIn && !a.claim ? <Btn p={p} id="cloudflare" title="Open Cloudflare" icon="ExternalLink" kind="ghost" onPress={() => go("cloudflare")} /> : null}</View>;
+  if (a.gone) return <><Warning kit={kit} words="Cloudflare deleted it, because it wasn't kept within the hour." /><View style={row}><Btn p={p} id="again" title="Start again" kind="primary" onPress={() => act({ do: "kept", yes: false }, "again")} /><Btn p={p} id="again-own" title="Use an account I have" onPress={() => { setHand(true); act({ do: "kept", yes: false }, "again-own"); }} /></View></>;
+  if (a.state === "making") return <><Busy kit={kit} words="Making it. This takes up to a minute." />{back}</>;
+  if (a.state === "starting") return <>{a.late ? <Warning kit={kit} words={`${a.late.problem} ${a.late.fix}`} /> : null}<Busy kit={kit} words="It's there. Waiting until it answers, which takes a minute or two." />{a.claim ? <StillClaim {...p} /> : null}{back}{a.runsIn && !a.claim ? <Text style={t.meta}>If you go back, the program stays in your Cloudflare account until you delete it there.</Text> : null}</>;
+  if (a.state === "keep") return <Claim {...p} onOwn={() => setHand(true)} back={back} />;
   if (own) return <OwnAccount {...p} token={token} onBack={() => setHand(false)} />;
   return <>
     {trouble}
@@ -202,7 +239,7 @@ function Connected(p: Page) {
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{x.app}</Text><Text style={t.meta}>{`Connected ${dayOf(x.at)}. Last used ${dayOf(x.used)}.`}</Text></View>
       <Btn p={p} id={`off-${x.id}`} title="Disconnect" onPress={() => act({ do: "disconnect", id: x.id }, `off-${x.id}`)} />
     </View>)}
-    <LineState {...p} />
+    <LineState {...p} /><StillClaim {...p} />
     <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, gap: 4 }}>
       <View style={row}><Text style={t.body}>Say: <Text style={{ fontWeight: "600" }}>“Ask Paseo what needs me today.”</Text></Text><Copy p={p} text="Ask Paseo what needs me today." id="first" /></View>
       <Text style={t.meta}>In a new conversation it asks once on the screen before it sends. Allow it for that conversation before you drive.</Text>

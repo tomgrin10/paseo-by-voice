@@ -132,7 +132,12 @@ export class Service {
     } else if (a.do === "make") await this.address.makeQuick();
     else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account, a.naming);
     else if (a.do === "make-leave") this.address.leave();
-    else if (a.do === "kept") { await this.address.claimed(a.yes); await this.follow(); }
+    else if (a.do === "kept") {
+      // An app that has the address has to forget it first: that is what removing asks for.
+      if (!a.yes && this.signIn.connections().length) throw new Error("An app is connected already. Disconnect it first, or remove everything below.");
+      if (!a.yes) this.signIn.close();
+      await this.address.claimed(a.yes); await this.follow();
+    }
     else if (a.do === "cancel") this.signIn.close();
     else if (a.do === "disconnect") { this.signIn.disconnect(a.id); await this.kept("It's disconnected for now."); }
     else if (a.do === "here") this.line.wake();

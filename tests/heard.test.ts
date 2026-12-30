@@ -84,6 +84,10 @@ test("the reply to something said got lost, or the line broke: not known, until 
   const b = await s.answer("Shall I delete it?"); await s.hear(); s.later(20_000); assert.deepEqual((await s.yes("Do it"))!, { at: START + 70_000, answers: [b], other: false });
   s.talk.broke(); assert.equal(await s.yes("Yes, all of it"), null); await s.answer("Shall I pay it?"); s.talk.broke(); await s.hear(); s.later(1_000); assert.equal((await s.yes("Pay"))!.other, true, "it may have been told something else in between");
 });
+test("after a restart the first answer is never alone, and a broken line counts also before anything was given", async t => {
+  const { s } = await asked(t); await s.say("And Import?"); s.restart(); await s.answer("Shall I delete it?"); await s.hear(); s.later(20_000); assert.equal((await s.yes("Do it"))!.other, true, "nobody knows what was given before the restart");
+  const n = await setup(t); await n.say("Export?"); await n.answer("Shall I merge it?"); n.talk.broke(); await n.hear(); n.later(20_000); assert.equal((await n.yes())!.other, true);
+});
 test("only the one chat: everything since the person spoke last belongs together, however long it took", async t => {
   const s = await setup(t, false); await s.say("Export?"); const a = await s.answer("Shall I merge it?"); await s.say("And Import?"); s.later(5 * 60_000); const b = await s.answer("Shall I delete it?"); await s.hear(); s.later(20_000);
   assert.deepEqual((await s.yes())!.answers, [a, b]); const c = await s.answer("Shall I pay it?"); await s.hear(); s.later(2_000); assert.deepEqual((await s.yes("Pay"))!.answers, [c], "and what was before their words doesn't");

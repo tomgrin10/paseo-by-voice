@@ -51,11 +51,11 @@ test("nothing is there before somebody sets it up, and nobody can connect before
   assert.doesNotMatch(JSON.stringify(k), /claimToken|workers\.dev/);
   await assert.rejects(s.link("ChatGPT"), /isn't connected/);
   assert.match((await s.link("keep"))!, /^https:\/\/dash\.cloudflare\.com\/claim-preview/);
-  await s.act({ do: "kept", yes: true }); assert.equal(await s.link("keep"), null);
+  await s.act({ do: "kept", yes: true }); assert.match((await s.link("keep"))!, /claim-preview/); assert.doesNotMatch(JSON.stringify(await s.view()), /claimToken|claim-preview/);
   await connected();
   origin = (await s.view()).mcp!.replace(/\/mcp$/, "");
   assert.match(origin, /^https:\/\/voice-[a-z2-9]{26}\.[a-z0-9-]+\.workers\.dev$/);
-  assert.doesNotMatch(await readFile(join(folder, "address.json"), "utf8"), /claimToken|cf\.temporary/);
+  assert.doesNotMatch(await readFile(join(folder, "address.json"), "utf8"), /cf\.temporary|"temporary"/, "the key of that account is gone; only the link stays, for the hour");
 });
 
 test("a stranger who knows the address wakes nobody, and learns nothing", async () => {
@@ -80,6 +80,7 @@ test("connecting: the page's Allow gives a key, and only the code from Settings 
   assert.match(await a.tell(v.connect!.code === "111111" ? "222222" : "111111"), /aren't the digits/);
   assert.match(await a.tell(`It's ${v.connect!.code!.slice(0, 3)}, ${v.connect!.code!.slice(3)}.`), /^Connected\./);
   const now = await s.view(); assert.deepEqual([now.connect, now.connections.length, now.connections[0]!.app], [null, 1, "ChatGPT"]);
+  await assert.rejects(s.act({ do: "kept", yes: false }), /connected already/); assert.equal((await s.view()).address.state, "ready");
   assert.deepEqual(chat.x.rows.map(r => [r.chat, r.what, r.app]), [["assistant", "connected", "ChatGPT"]]);
   // What it can do now.
   const init = (await a.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } })).body.result; assert.equal(init.protocolVersion, "2025-06-18");
