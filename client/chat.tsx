@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Platform, Pressable, Text, View, type TextStyle } from "react-native";
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { z } from "zod";
 import { row, ROW_KIND, type Row } from "../shared/contract.ts";
 import { readSpoken } from "../shared/spoken.ts";
@@ -32,7 +32,7 @@ function Spoken({ item: { data: d }, theme, layout }: PluginTimelineItemProps<z.
     </View>
     {open ? <View testID="voice-raw" style={{ borderTopWidth: 1, borderTopColor: withAlpha(c.foreground, 0.1), paddingHorizontal: 16, paddingVertical: 12, gap: 6 }}>
       <Text style={[meta, { color: quiet }]}>What the agent got</Text>
-      <ScrollView style={{ maxHeight: 260 }}><Text selectable style={{ ...mono, color: quiet, fontSize: 12, lineHeight: 18 }}>{d.text}</Text></ScrollView>
+      <Text selectable style={{ ...mono, color: quiet, fontSize: 12, lineHeight: 18 }}>{d.text}</Text>
     </View> : null}
   </View>;
 }
