@@ -75,6 +75,17 @@ test("how one is: what it waits for and what it said last, short and marked", as
   const { text } = await facts.howIs("the price page"); assert.match(text, /^“Price page” \(workspace “Prices”, project “Shop”\) waits for the person\. What stands in quotes .*\nIt waits for the person: “Decision: Which price\? \(A\) 10, B\) 12\)\.”\nIt said last: “Done with 'it'\. See a link/);
   assert.doesNotMatch(text, /https:|Old|Bash/); assert.ok(text.split("It said last: ")[1]!.length <= 403);
 });
+test("of a long answer the end is told too: there it says what is left", async () => {
+  const { facts, x, pass } = setup(); x.rows = null; const told = async (words: string) => { x.last.set("a1", words); pass(6_000); return (await facts.howIs("Export")).text.split("It said last: ")[1]!; }, long = "I looked at one more page and wrote it down. ".repeat(30);
+  const t = await told(`I began with the “prices”. ${long}The draft is written. The picture at the top is still missing.`); assert.match(t, /^“I began with the 'prices'\. .* … I looked .*The draft is written\. The picture at the top is still missing\.”$/); assert.ok(t.length <= 402, String(t.length));
+  assert.match(await told(`${"word ".repeat(300)}and the end`), /^“word .*word … word .* and the end\.”$/);
+  // Longer than what is looked at, and cut in the middle of code: none of the code, and none of what it hides.
+  const huge = await told(`Begin.\n\`\`\`\n${"secret_code(1);\n".repeat(2_000)}\`\`\`\nIt works, but “one test” fails. See https://example.com/x`); assert.match(huge, /^“It works, but 'one test' fails\. See a link\.”$/);
+  assert.equal(await told("Short. Done."), "“Short. Done.”");
+  // Follow-up gives only how it begins. Another message than that isn't put in its place.
+  x.rows = []; const all = `Prices compared.\n\n${long}One test still fails.`; x.last.set("a2", all); x.digests.set("a2", { steps: [{ kind: "agent", text: `${all.replace(/\s+/g, " ").slice(0, 299)}…` }] }); pass(6_000); assert.match((await facts.howIs("Price page")).text, /“Prices compared\. .* … .*One test still fails\.”$/);
+  x.last.set("a2", "An older one."); assert.match((await facts.howIs("Price page")).text, /“Prices compared\. .*…”$/); x.last.delete("a2"); assert.match((await facts.howIs("Price page")).text, /“Prices compared\. .*…”$/);
+});
 test("a name that fits exactly doesn't beat another one that fits too", async () => {
   const { facts, x } = setup(); x.agents.push(x.agent("a5", "Export again", { in: "Blog" }));
   const { text } = await facts.howIs("Export"); assert.match(text, /^2 agents fit that name\. Ask the person which one they mean\./); assert.match(text, /“Export” \(project “Shop”\) is running\n- “Export again” \(project “Blog”\) is not running/);

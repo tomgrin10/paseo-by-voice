@@ -1,5 +1,5 @@
 import type { Ask } from "./follow-up.ts";
-import { heard, sameWords } from "./words.ts";
+import { ends, heard, sameWords } from "./words.ts";
 
 /**
  * What all agents are doing, as something to say out loud (docs/design.md, "All my agents"). It only reads.
@@ -18,9 +18,13 @@ export type FactsOptions = { ask: Ask; paseo: Paseo; /** Who hears the person: n
 
 const KEEP_MS = 5_000, LIMIT_MS = 2_000, /** Paseo's own list: without it there is nothing to say, so it gets longer. */ LONGER = 4, NEEDS = 5, RUNS = 6, PAGES = 5, NAMED = 4, LAST = 400, LINE = 120, NAME = 60;
 const text = (v: unknown): string | null => typeof v === "string" && v.trim() ? v : null;
+const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
+/** Only if it is the same message: Paseo's may be an older one. */
+const whole = (cut: string, all: string | null): string => all && flat(all).includes(flat(cut).replace(/\s*(?:…|\.\.\.)$/, "")) ? all : cut;
+const QUOTES = /[“”„‟"]/g;
 /** Cleaned like an answer, and cut at a word. */
 function short(s: string, max: number): string {
-  const t = heard(s).text.replace(/[“”„‟"]/g, "'");
+  const t = heard(s).text.replace(QUOTES, "'");
   return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, "")}…`;
 }
 const name = (s: string): string => `“${short(s, NAME).replace(/[.:;,]$/, "") || "without a name"}”`;
@@ -118,10 +122,10 @@ export class Facts {
     // Both at once: Follow-up doesn't know every agent, and of one that sleeps mostly only Paseo has the words.
     const a = fits[0]!, own = a.id ? this.within(this.o.paseo.last(a.id), 2) : null, d = !a.id ? null : await this.within(this.o.ask("agent_digest", { agentId: a.id, steps: 10 })) as { steps?: unknown; openAsks?: unknown } | null;
     const steps = Array.isArray(d?.steps) ? d.steps as { kind?: unknown; text?: unknown }[] : null, asks = Array.isArray(d?.openAsks) ? d.openAsks.flatMap(x => text(x) ?? []) : [];
-    const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. */ last = digest || await own;
+    const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. Follow-up keeps only how a long one begins, and Paseo has the same one whole. */ last = !digest ? await own : !/(?:…|\.\.\.)$/.test(digest) ? digest : whole(digest, await own);
     // While that was read, the person may have left its project out.
     if (!this.may(a)) return { text: FACTS.nobody };
-    return { text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${short(last, LAST)}”` : FACTS.asleep].join("\n") };
+    return { text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${ends(last, LAST).replace(QUOTES, "'")}”` : FACTS.asleep].join("\n") };
   }
 }
 const SMALL = new Set(["the", "a", "an", "my", "agent", "agents", "in", "on", "of", "for", "project", "workspace", "one", "and", "called"]);

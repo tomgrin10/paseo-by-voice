@@ -38,7 +38,7 @@ The message id is a plain UUID, as other plugins have: never one that says a per
 Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. Then the app gets two more tools. Both only read:
 
 - `whats_going_on {}`: whether the chosen chat itself waits for an OK, who else waits for the person (5 at most), who runs (6 at most), how many more, and the day's line with the time it was written.
-- `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most.
+- `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most: how that begins and how it ends, because what is left to do mostly stands at the end.
 
 **Sending doesn't change.** What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly (decided on 30 December 2026), because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call. Now such an order meets the chosen chat, which looks at it, says what it changed, and is where the person sees it. Sent directly, it would reach a working agent without that.
 
