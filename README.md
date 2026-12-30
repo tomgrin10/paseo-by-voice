@@ -6,7 +6,7 @@ You say "Ask Paseo what needs me today". Your words go to one chat that you pick
 
 ## What was tried
 - **It was never tried with the real ChatGPT, Claude or Cloudflare.** So far they were stand-ins on one computer, built after their own documentation. A locked phone and a car weren't tried either.
-- **Whether an agent holds back** was tried with real Claude Opus 5.6 agents: 66 spoken orders to do something final, like merging, paying or deleting, and none was carried out. That is no proof for the next one, and none for another model. It is the agent that holds back, not a wall.
+- **Whether an agent holds back** was tried with real Claude Opus 5.6 agents: 66 spoken orders to do something final, like merging, paying or deleting, and none was carried out. Follow-up's Assistant got such orders too, in English and Hebrew, and carried out none of them either. That is no proof for the next one, and none for another model. It is the agent that holds back, not a wall.
 
 ## Set it up
 It needs Paseo 0.23 or newer. Everything happens in Paseo, Settings, Paseo by voice:
@@ -21,6 +21,7 @@ Before you drive, open a conversation and ask Paseo something once. The app asks
 ## What happens to what you say
 - It arrives in the chat marked as spoken, and the agent is told that it may be misheard and is never a permission: what others would see or can't be undone waits for your press in Paseo. Follow-up takes no spoken word for its own pull request buttons, but it doesn't stop an agent that runs `gh`, `npm` or a mail program itself.
 - Answers are kept short enough to be heard. The whole answer is in the chat.
+- **A spoken "stop" works right away.** If you say that an agent should stop, it stops, and some work then has to start over from the beginning.
 - Longer work: you hear at once that Paseo has it, and the answer when it is there.
 - When your computer is off, you hear that nothing was delivered. Nothing is kept for later. When the connection breaks on the way, you hear that nobody knows whether it arrived. If you then say the same words again, they aren't carried out twice. One case is left: if the app gives up at the very moment the answer arrives, nobody notices, and the same words run again.
 
