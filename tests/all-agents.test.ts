@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Facts, FACTS } from "../server/facts.ts";
+import { Mcp } from "../server/mcp.ts";
 import { SAYS, Talk } from "../server/talk.ts";
 import { fakeFacts } from "./support/facts.ts";
 import { fakeChats } from "./support/chat.ts";
@@ -69,4 +70,13 @@ test("quick: a restart hours later doesn't hold back what is said next", async (
     const b = make(); assert.equal((await b.tell("a", "ChatGPT", "Look at the blog", 1)).text, SAYS.before); await b.stop();
     now += 60 * 60_000; const c = make(); assert.equal((await c.tell("a", "ChatGPT", "Look at the blog", 1)).text, SAYS.passed); assert.equal(chat.x.sent.length, 2); await c.stop();
   } finally { await rm(folder, { recursive: true, force: true }); }
+});
+test("thirty readings a minute, both kinds together, and giving work isn't held back by it", async () => {
+  let now = 1_000_000, read = 0, id = 0; const facts = { goingOn: async () => { read++; return { text: "facts" }; }, howIs: async () => { read++; return { text: "facts" }; } };
+  const m = new Mcp({ signIn: { has: () => true }, talk: { read: (_t: string, _c: string, _id: number, run: () => unknown) => run(), waits: () => false, tell: async () => ({ text: "passed" }) }, facts, all: () => true, now: () => now, version: "1", onIn: () => undefined } as unknown as ConstructorParameters<typeof Mcp>[0]);
+  const call = async (name: string, a = {}) => (await m.answer({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: a } }, { id: "c", app: "ChatGPT" } as never, { id })) as { result: { content: { text: string }[]; isError?: true } };
+  for (let i = 0; i < 30; i++) { assert.equal((await call(i % 2 ? "whats_going_on" : "how_is", i % 2 ? {} : { name: "Export" })).result.isError, undefined); now += 1_000; }
+  const over = await call("whats_going_on"); assert.equal(over.result.isError, true); assert.match(over.result.content[0]!.text, /too much in one minute/); assert.equal(read, 30);
+  assert.equal((await call("tell_paseo", { words: "Run the tests" })).result.content[0]!.text, "passed");
+  now += 30_001; assert.equal((await call("how_is", { name: "Export" })).result.isError, undefined); assert.equal(read, 31);
 });

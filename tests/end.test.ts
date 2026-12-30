@@ -246,7 +246,10 @@ test("on disk are no words, no keys and nobody else can read it", async () => {
 });
 test("disconnected and removed: the keys are worth nothing", async () => {
   await s.act({ do: "disconnect", id: (await s.view()).connections[0]!.id }); assert.equal((await first.rpc("tools/list")).status, 401);
-  const last = await getIn(); const v = await s.act({ do: "remove", gone: true });
+  const last = await getIn(); await s.act({ do: "reads", all: true }); await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true });
+  const v = await s.act({ do: "remove", gone: true });
+  // Set up again, nothing is open that the person didn't switch on anew.
+  assert.deepEqual(v.reads, { all: false, out: [] }); assert.doesNotMatch(await readFile(join(folder, "settings.json"), "utf8"), /reads|Shop/);
   assert.deepEqual([v.address.state, v.line, v.mcp, v.connections.length], ["none", "off", null, 0]);
   assert.equal((await last.a.rpc("tools/list")).status, 401);
 });
