@@ -39,7 +39,13 @@ export class Service {
   private get counts(): boolean { return this.settings.counts === true; }
   private write(name: string, data: unknown): Promise<void> {
     const text = JSON.stringify(data);
-    return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).catch(e => { this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
+    return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).then(() => { this.unsaved.delete(name); }).catch(e => { this.unsaved.add(name); this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
+  }
+  /** Files whose last state isn't on disk. */ private readonly unsaved = new Set<string>();
+  /** What the person switched off or removed mustn't come back by itself after a restart without a word. */
+  private async kept(what: string): Promise<void> {
+    await this.writing;
+    if (this.unsaved.size) throw new Error(`${what} This couldn't be saved, so it won't hold when Paseo starts again. Is the disk of that computer full? Then try once more.`);
   }
   private row(chat: string | null, key: string, data: Row): void { if (chat) void this.o.chats.row?.(chat, key, data).catch(e => this.o.log?.(`a row couldn't be written: ${(e as Error).name}`)); }
 
@@ -50,7 +56,7 @@ export class Service {
       // A damaged file signs everybody out: better than letting in whoever it can't tell.
       const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
-      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, all: () => this.reads.all, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
+      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, all: () => this.reads.all, counts: () => this.counts, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
       this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
       await this.follow();
     })();
@@ -104,22 +110,24 @@ export class Service {
       }
     } else if (a.do === "reads" || a.do === "leave-out") {
       this.settings.reads = a.do === "reads" ? { ...this.reads, all: a.all } : { ...this.reads, out: [...this.reads.out.filter(p => p.id !== a.id), ...(a.out ? [{ id: a.id, name: a.name }] : [])] };
-      await this.write("settings.json", this.settings);
+      await this.write("settings.json", this.settings); await this.kept("It's changed for now.");
     } else if (a.do === "counts") {
       // What was said before it was switched off counts no more, also when it is switched on again.
-      this.settings.counts = a.on; if (!a.on) await this.vouch.forget(); await this.write("settings.json", this.settings);
+      this.settings.counts = a.on; if (!a.on && !await this.vouch.forget()) this.unsaved.add("spoken.json"); else this.unsaved.delete("spoken.json"); await this.write("settings.json", this.settings);
+      if (a.on && this.unsaved.size) { this.settings.counts = false; throw new Error("It's still off: this couldn't be saved. Is the disk of that computer full?"); }
+      await this.kept("It's off for now.");
     } else if (a.do === "make") await this.address.makeQuick();
     else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account, a.naming);
     else if (a.do === "make-leave") this.address.leave();
     else if (a.do === "kept") { await this.address.claimed(a.yes); await this.follow(); }
     else if (a.do === "cancel") this.signIn.close();
-    else if (a.do === "disconnect") this.signIn.disconnect(a.id);
+    else if (a.do === "disconnect") { this.signIn.disconnect(a.id); await this.kept("It's disconnected for now."); }
     else if (a.do === "here") this.line.wake();
     else if (a.do === "read") { this.settings.ended = null; await this.write("settings.json", this.settings); }
     else if (a.do === "remove") {
       // The relay forgets our keys while it still can.
       this.signIn.disconnect("all"); this.signIn.moveTo(null); this.line.tell();
-      delete this.settings.reads; delete this.settings.counts; await this.vouch.forget(); await this.write("settings.json", this.settings);
+      delete this.settings.reads; delete this.settings.counts; if (!await this.vouch.forget()) this.unsaved.add("spoken.json"); await this.write("settings.json", this.settings); await this.kept("The apps are disconnected for now, but not everything is removed.");
       await this.talk.drop(null); await this.address.remove(null); this.origin = null; await this.follow();
     }
     this.line.tell();

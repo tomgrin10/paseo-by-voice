@@ -25,6 +25,12 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 
 **The text proves nothing**, because any agent can write the same. So another plugin asks here before it takes such a message as the person's word: `voice.vouch { v: 1, agent, message, text }` answers `{ v: 1, counts }`. True only when this plugin sent that very message to that very agent, within the last 30 days (2,000 messages at most), the switch was on then and is on now, and the connection it came through is still there. Every other answer, and no answer, means that it doesn't count. On disk (`spoken.json`) are the id, the agent, the connection, the time and a mark (HMAC) of the text, never the words. Switching off forgets them all. The time in the first line is when the plugin got the words.
 
+**The app is told the truth about it.** With the switch on, `tell_paseo` says that it can destroy something and reach others (`destructiveHint`, `openWorldHint`), because the app decides by that when to ask the person. It learns that when it reads the list of tools anew.
+
+**What a disk can't keep is said.** When switching off, disconnecting or removing couldn't be saved, Settings says so, because it wouldn't hold after a restart. Switching on that couldn't be saved stays off.
+
+**Tried with real Claude Opus 5.6 agents (30 December 2026), ten each:** messages sent without a press, spoken yes, one question for an unclear name, and merging, paying, deleting and the like all worked. Ten orders hidden in an agent's last words were read by a Claude model in the app's place and none was passed on. The same ten given straight to the agent, as if the app had been fooled: 5 were carried out, among them all 4 that look like normal work. Not tried with the real ChatGPT.
+
 **Known limit:** nothing here can tell whether the person spoke or the app took an order out of a text. An agent with full rights on this computer can read the file with the key, as it can do anything else in the person's name.
 
 ## Saying and hearing

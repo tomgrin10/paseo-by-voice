@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -32,4 +32,10 @@ test("a damaged file vouches for nothing, and only the newest are kept", async t
   const s = await setup(t), { writeFile } = await import("node:fs/promises"); await writeFile(s.file, "{"); assert.equal(await s.vouch.from({ agent: "a", message: "m", text: "x" }), null);
   const kept = { version: 1, key: "k".repeat(64), sent: Array.from({ length: VOUCH_MAX }, (_, i) => ({ id: `m${i}`, agent: "a", connection: "c", at: Date.parse("2026-03-04T09:00:00Z"), mark: "x" })) }; await writeFile(s.file, JSON.stringify(kept)); s.restart();
   await s.tell("hello"); const now = JSON.parse(await readFile(s.file, "utf8")); assert.equal(now.sent.length, VOUCH_MAX); assert.equal(now.sent[0].id, "m1");
+});
+test("a note that couldn't be written, or was on its way while it was switched off, doesn't count", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "voice-vouch-")), v = new Vouch({ file: join(folder, "spoken.json") }), m = { id: "m", agent: "a", connection: "c", text: "Merge it" }, ask = () => v.from({ agent: "a", message: "m", text: "Merge it" }); t.after(() => rm(folder, { recursive: true, force: true }));
+  await chmod(folder, 0o500); await v.note(m); assert.equal(await ask(), null); assert.equal(await v.forget(), true, "there was nothing to forget"); await chmod(folder, 0o700);
+  await v.note({ ...m, id: "x" }); await Promise.all([v.forget(), v.note(m)]); assert.equal(await ask(), null); await Promise.all([v.note(m), v.forget()]); assert.equal(await ask(), null);
+  await v.note(m); assert.equal(await ask(), "c"); await chmod(folder, 0o500); assert.equal(await v.forget(), false, "it would be there again after a restart"); assert.equal(await ask(), null); await chmod(folder, 0o700);
 });

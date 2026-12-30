@@ -6,7 +6,7 @@ You decide whether what you say counts like what you type. Settings asks you onc
 
 You need Paseo 0.23 and a ChatGPT or Claude account that may add an app of your own. On ChatGPT Business only an owner or admin can add it. Setup is in Settings: you choose the chat, one press puts a small program at Cloudflare, you add its address in ChatGPT or Claude, and you say six digits. The program runs in a Cloudflare account of your own, a new free one or one you have. Your computer isn't opened to the internet.
 
-OpenAI or Anthropic hears you and gets what the chat answers, and what all your agents write if you let the app read that. It passes through Cloudflare. Whoever controls that Cloudflare account could read along and speak in your name. Words can be misheard, and the app could take an order in an agent's text for yours. Your agent is told to watch out for that, but it can miss one.
+OpenAI or Anthropic hears you and gets what the chat answers, and what all your agents write if you let the app read that. It passes through Cloudflare. Whoever controls that Cloudflare account could read along and speak in your name. Words can be misheard, and the app could take an order in an agent's text for yours. Your agent is told to watch out for that. But an order that looks like normal work, like a message or a merge, it won't notice.
 
 This is new. It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude app.
 

@@ -26,12 +26,14 @@ const TOOLS_ALL = [
   { ...TOOLS[0]!, description: "Passes on what the person says to their Assistant in Paseo, in their own words. Use it whenever the person gives work to anybody or asks something that has to be thought about. If they mean one agent, begin with its name, like \"For Export in Shop:\". Send only what the person said just now, in their language, without adding anything else. It comes back at once, before there is an answer." },
   { ...TOOLS[1]!, description: "The Assistant's answer to what was passed on before. Call it when the person asks for the answer or whether there is news. It only reads." },
 ];
+/** Words that count can lead to anything: something sent, merged or deleted. The app decides by these hints when to ask the person, so they have to be true. */
+const FINAL = { destructiveHint: true, openWorldHint: true };
 const OFF = "That is not switched on. The person can let you read about all their agents in Paseo, Settings, Paseo by voice. Until then use tell_paseo.";
 const READS_A_MINUTE = 30, FAST = "That was too much in one minute. Use what you were told already, and tell the person when it was.";
 const CODE = { ask: "This connection isn't finished. Ask the person for the six digits that Paseo shows in Settings, and send them with tell_paseo. Nothing else works before that.", wrong: "Those aren't the digits Paseo shows. Ask the person to read them out once more.", out: "This connection was ended. The person has to press Connect in Paseo again.", in: "Connected. Tell the person that Paseo hears them now, and that they can just say what they want from it." };
 
 export class Mcp {
-  private readonly o: { signIn: SignIn; talk: Talk; facts: Facts; /** The person lets the app read all agents. */ all: () => boolean; now?: () => number; version: string; /** The connection said its code. */ onIn: (c: Connection) => void };
+  private readonly o: { signIn: SignIn; talk: Talk; facts: Facts; /** The person lets the app read all agents. */ all: () => boolean; /** Spoken words count like typed ones. */ counts?: () => boolean; now?: () => number; version: string; /** The connection said its code. */ onIn: (c: Connection) => void };
   private readonly reads: number[] = [];
   constructor(o: Mcp["o"]) { this.o = o; }
   /** One message. Null: it wants no answer. */
@@ -44,7 +46,7 @@ export class Mcp {
     const p = (m.params && typeof m.params === "object" ? m.params : {}) as Record<string, unknown>;
     if (m.method === "ping") return yes({});
     if (m.method === "initialize") return yes({ protocolVersion: VERSIONS.includes(p.protocolVersion as string) ? p.protocolVersion : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: "paseo-by-voice", title: "Paseo", version: this.o.version }, instructions: this.o.all() ? ABOUT_ALL : ABOUT });
-    if (m.method === "tools/list") return yes({ tools: this.o.all() ? TOOLS_ALL : TOOLS });
+    if (m.method === "tools/list") return yes({ tools: (this.o.all() ? TOOLS_ALL : TOOLS).map(t => t.name === TELL && this.o.counts?.() ? { ...t, annotations: { ...t.annotations, ...FINAL } } : t) });
     if (m.method !== "tools/call") return no(-32601, "There is no such method.");
     const a = p.arguments ?? {}, fields = a && typeof a === "object" && !Array.isArray(a) ? Object.keys(a) : null, tool = p.name, takes = tool === TELL ? "words" : tool === ONE ? "name" : null, words = takes ? (a as Record<string, unknown>)[takes] : undefined;
     if (tool !== TELL && tool !== HEAR && tool !== ALL && tool !== ONE) return no(-32602, "There is no such tool.");

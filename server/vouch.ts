@@ -19,11 +19,21 @@ export class Vouch {
   }
   private mark(k: Kept, agent: string, id: string, text: string): string { return createHmac("sha256", k.key).update(JSON.stringify([agent, id, text.trim()])).digest("hex"); }
 
-  /** Before it is sent, so whoever gets the message can ask at once. When this can't be written, the message just doesn't count. */
+  /** Goes up with every switching off, so a message that was on its way meanwhile doesn't count. */
+  private era = 0;
+  /** False: it isn't on disk. */
+  private save(k: Kept): Promise<boolean> {
+    const text = JSON.stringify(k), done = this.saving.then(() => writeFileAtomic(this.file, text)).then(() => true, e => { this.log?.(`what was spoken couldn't be noted: ${(e as Error).name}`); return false; });
+    this.saving = done.then(() => undefined); return done;
+  }
+
+  /** Before it is sent, so whoever gets the message can ask at once. When this can't be written, or it was switched off meanwhile, the message just doesn't count. */
   async note(m: { id: string; agent: string; connection: string; text: string }): Promise<void> {
-    const k = await this.load(), now = this.now();
-    k.sent = [...k.sent.filter(s => s.id !== m.id && now - s.at < VOUCH_MS), { id: m.id, agent: m.agent, connection: m.connection, at: now, mark: this.mark(k, m.agent, m.id, m.text) }].slice(-VOUCH_MAX);
-    await (this.saving = this.saving.then(() => writeFileAtomic(this.file, JSON.stringify(k))).catch(e => { this.log?.(`what was spoken couldn't be noted: ${(e as Error).name}`); }));
+    const era = this.era, k = await this.load(), now = this.now();
+    if (era !== this.era) return;
+    const s: Sent = { id: m.id, agent: m.agent, connection: m.connection, at: now, mark: this.mark(k, m.agent, m.id, m.text) };
+    k.sent = [...k.sent.filter(x => x.id !== m.id && now - x.at < VOUCH_MS), s].slice(-VOUCH_MAX);
+    if (!await this.save(k) || era !== this.era) k.sent = k.sent.filter(x => x !== s);
   }
   /** Null: it isn't from here. Else the connection it came through. */
   async from(m: { agent: string; message: string; text: string }): Promise<string | null> {
@@ -32,6 +42,11 @@ export class Vouch {
     const a = Buffer.from(this.mark(k, m.agent, m.message, m.text)), b = Buffer.from(s.mark);
     return a.length === b.length && timingSafeEqual(a, b) ? s.connection : null;
   }
-  /** What was said until now counts no more. */
-  async forget(): Promise<void> { const k = await this.load(); if (!k.sent.length) return; k.sent = []; await (this.saving = this.saving.then(() => writeFileAtomic(this.file, JSON.stringify(k))).catch(e => { this.log?.(`what was spoken couldn't be forgotten: ${(e as Error).name}`); })); }
+  /** What was said until now counts no more. False: that isn't on disk, so it would be there again after a restart. */
+  async forget(): Promise<boolean> {
+    this.era++;
+    const k = await this.load(), had = k.sent.length > 0; k.sent = [];
+    const ok = !had || await this.save(k);
+    this.era++; k.sent = []; return ok;
+  }
 }

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { NOT_DELIVERED, UNKNOWN, UNREACHABLE, CLOSED } from "../relay/core.ts";
 import { Service } from "../server/service.ts";
+import type { Act } from "../shared/contract.ts";
 import type { SocketLike } from "../server/relay/line.ts";
 import { assistant, browser, pageOf, type Go } from "./support/app.ts";
 import { fakeChats } from "./support/chat.ts";
@@ -251,6 +252,13 @@ test("spoken words count like typed ones only once a person said so, and only wh
   // Something else than yes in the file isn't a yes.
   await s.stop(); const kept = JSON.parse(await readFile(file, "utf8")); await writeFile(file, JSON.stringify({ ...kept, counts: "true" })); s = make(); await s.start(); await connected(); assert.equal((await s.view()).counts, null); await until("the line answers", async () => (await first.rpc("ping")).body?.result);
   await s.act({ do: "counts", on: true }); await said("Merge the fifth one"); assert.equal(await ask(), true);
+  // The app is told that words can lead to something final, as long as they can.
+  const hints = async () => (({ destructiveHint, openWorldHint }) => [destructiveHint, openWorldHint])((await first.rpc("tools/list")).body.result.tools.find((t: { name: string }) => t.name === "tell_paseo").annotations); assert.deepEqual(await hints(), [true, true]);
+  // What a full disk can't keep is said: it would be on again after a restart.
+  const full = async (a: Act) => { await chmod(folder, 0o500); try { await assert.rejects(s.act(a), /couldn't be saved/); } finally { await chmod(folder, 0o700); } };
+  await full({ do: "counts", on: false }); assert.equal((await s.view()).counts, false); assert.deepEqual(await hints(), [false, false]); await s.act({ do: "counts", on: false });
+  await full({ do: "counts", on: true }); assert.equal((await s.view()).counts, false, "and on isn't on before it is saved"); await full({ do: "reads", all: false });
+  await s.act({ do: "counts", on: true });
 });
 test("another chat, or none: what waits is dropped", async () => {
   await s.act({ do: "chat", id: "other" }); assert.match(await first.hear(), /^Nothing/);
