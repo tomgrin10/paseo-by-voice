@@ -1,6 +1,6 @@
 /** What was asked and answered in each turn of a chat. Almost the same as in paseo-slack, server/paseo.ts. */
 /** `prompts`: the message id of everything that was asked in it, null for what has none (another agent, a schedule, Paseo itself). `texts`: what each of them says. */
-export type Turn = { id: string; began: number; prompts: (string | null)[]; texts: string[]; answer: string | null; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
+export type Turn = { id: string; began: number; prompts: (string | null)[]; texts: string[]; answer: string | null; /** The rows the answer is made of, and when Paseo wrote each. */ rows: { message: string | null; written: number }[]; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
 export type Row = { provider?: string; turnId?: string | null; timestamp: string; item: { type: string; text?: string; callId?: string; name?: string; metadata?: { title?: unknown } | null; clientMessageId?: string; messageId?: string } };
 /** What Paseo shows as a line of its own, though it asked the agent something: another agent, a schedule, a pull request. */
 const ASKED = /^paseo-(agent-message|system|change-request):/;
@@ -22,16 +22,16 @@ export function turnsOf(rows: Row[]): Turn[] {
   for (const { provider, turnId, timestamp, item } of rows) {
     if (!turnId || item.type === "plugin") continue;
     let t = turns.get(turnId);
-    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], texts: [], answer: null, ended: false, more: false });
+    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], texts: [], answer: null, rows: [], ended: false, more: false });
     const asked = item.type === "user_message" || item.type === "tool_call" && ASKED.test(item.callId ?? "");
     if (asked) { t.prompts.push(item.type === "user_message" ? item.clientMessageId ?? item.messageId ?? null : null); t.texts.push(item.text ?? ""); }
     if (asked || item.type === "tool_call" && !isBooks(item)) t.since = "work";
     else if (item.type === "tool_call") t.since ??= "books";
     if (item.type === "assistant_message") {
-      const text = item.text ?? "", same = !t.since && !!item.messageId && item.messageId === t.said;
-      if (same) t.answer = `${t.answer}\n\n${text}`;
+      const text = item.text ?? "", same = !t.since && !!item.messageId && item.messageId === t.said, row = { message: item.messageId ?? null, written: Date.parse(timestamp) || 0 };
+      if (same) { t.answer = `${t.answer}\n\n${text}`; t.rows.push(row); }
       // Claude ends a reply without a call only when it is done. Others say what they are about to do in one of its own.
-      else if (t.answer === null || t.since === "work" || !t.since && provider !== "claude") { t.answer = text; t.more = false; t.said = item.messageId; delete t.since; }
+      else if (t.answer === null || t.since === "work" || !t.since && provider !== "claude") { t.answer = text; t.rows = [row]; t.more = false; t.said = item.messageId; delete t.since; }
       else t.more = true;
     }
     t.ended = item.type === "assistant_message";

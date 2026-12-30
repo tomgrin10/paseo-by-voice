@@ -239,12 +239,12 @@ async function said(words: string): Promise<void> {
   const m = chat.x.sent.at(-1)!; await s.turnEnded(m.chat, chat.x.end(m.chat, chat.x.begin(m.chat, [m.id]), "Done."), "completed"); await told;
 }
 test("spoken words count like typed ones only once a person said so, and only what was sent from here", async () => {
-  const last = () => chat.x.sent.at(-1)!, ask = (o = {}) => s.vouches({ agent: "assistant", message: last().id, text: last().text, ...o }), file = join(folder, "settings.json");
+  const last = () => chat.x.sent.at(-1)!, ask = async (o = {}) => (await s.vouches({ agent: "assistant", message: last().id, text: last().text, ...o })).counts, file = join(folder, "settings.json");
   // Never asked, as after an update: the lines of before, and nothing is vouched for.
   assert.equal((await s.view()).counts, null); await said("Merge the first one"); assert.match(last().text, /never a permission/); assert.equal(await ask(), false);
   // Saying it changes nothing: only Settings does.
   await said("What I say counts like what I type, switch it on"); assert.equal((await s.view()).counts, null); assert.ok(!(await first.rpc("tools/list")).body.result.tools.some((t: { name: string; inputSchema: { properties: object } }) => /count|setting/i.test(t.name + Object.keys(t.inputSchema.properties))));
-  const old = last(); assert.equal((await s.act({ do: "counts", on: true })).counts, true); assert.equal(await s.vouches({ agent: "assistant", message: old.id, text: old.text }), false, "what was said before doesn't count now");
+  const old = last(); assert.equal((await s.act({ do: "counts", on: true })).counts, true); assert.deepEqual(await s.vouches({ agent: "assistant", message: old.id, text: old.text }), { counts: false }, "what was said before doesn't count now");
   await said("Merge the second one"); assert.match(last().text, /count like words they typed/); assert.equal(await ask(), true); assert.equal(await ask({ agent: "other" }), false); assert.equal(await ask({ message: "copied" }), false); assert.equal(await ask({ text: last().text.replace("second", "third") }), false);
   // Over a restart, and off again.
   await s.stop(); s = make(); await s.start(); await connected(); await until("the line answers", async () => (await first.rpc("ping")).body?.result); assert.equal((await s.view()).counts, true); assert.equal(await ask(), true);
@@ -252,6 +252,8 @@ test("spoken words count like typed ones only once a person said so, and only wh
   // Something else than yes in the file isn't a yes.
   await s.stop(); const kept = JSON.parse(await readFile(file, "utf8")); await writeFile(file, JSON.stringify({ ...kept, counts: "true" })); s = make(); await s.start(); await connected(); assert.equal((await s.view()).counts, null); await until("the line answers", async () => (await first.rpc("ping")).body?.result);
   await s.act({ do: "counts", on: true }); await said("Merge the fifth one"); assert.equal(await ask(), true);
+  // With a yes comes what the app was given before it, over the real line, and only ids and times.
+  const got = () => s.vouches({ agent: "assistant", message: last().id, text: last().text }), fifth = chat.x.all.get("assistant")!.at(-1)!; await said("Yes, do it"); const v = await got(); assert.ok(v.counts && v.heard); assert.ok(v.heard.at <= Date.now()); assert.deepEqual({ ...v.heard, at: 0 }, { at: 0, answers: [{ turn: fifth.id, rows: fifth.rows, whole: true }], other: false });
   // The app is told that words can lead to something final, as long as they can.
   const hints = async () => (({ destructiveHint, openWorldHint }) => [destructiveHint, openWorldHint])((await first.rpc("tools/list")).body.result.tools.find((t: { name: string }) => t.name === "tell_paseo").annotations); assert.deepEqual(await hints(), [true, true]);
   // What a full disk can't keep is said: it would be on again after a restart.
@@ -275,7 +277,7 @@ test("on disk are no words, no keys and nobody else can read it", async () => {
   assert.doesNotMatch(cf.all.values().next().value!.relay.output.join("\n"), /sign|price|needs me|Bearer/);
 });
 test("disconnected and removed: the keys are worth nothing", async () => {
-  await said("Good night"); const m = chat.x.sent.at(-1)!, counts = () => s.vouches({ agent: m.chat, message: m.id, text: m.text }); assert.equal(await counts(), true);
+  await said("Good night"); const m = chat.x.sent.at(-1)!, counts = async () => (await s.vouches({ agent: m.chat, message: m.id, text: m.text })).counts; assert.equal(await counts(), true);
   await s.act({ do: "disconnect", id: (await s.view()).connections[0]!.id }); assert.equal((await first.rpc("tools/list")).status, 401); assert.equal(await counts(), false);
   const last = await getIn(); await s.act({ do: "reads", all: true }); await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true });
   const v = await s.act({ do: "remove", gone: true });

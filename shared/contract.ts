@@ -40,10 +40,18 @@ export const projectsRpc = defineRpc({ name: "voice.projects", input: z.object({
 export const linkRpc = defineRpc({ name: "voice.link", input: z.object({ to: z.enum(["ChatGPT", "Claude", "keep", "cloudflare"]) }), output: z.object({ url: z.string().nullable() }) });
 
 /**
+ * What the app was given last on the same connection, before the person's words came: only ids and times. It is what the app got, never
+ * what it said aloud: nobody can know that. `answers`: those of this very agent, with every row of the chat they are made of and when that
+ * was written as it was read. `whole`: nothing was left out. `other`: there was something else in it too, or something without its text.
+ */
+export const heard = z.object({ at: z.number(), answers: z.array(z.object({ turn: z.string().nullable(), rows: z.array(z.object({ message: z.string().nullable(), written: z.number() })), whole: z.boolean() })), other: z.boolean() });
+export type Heard = z.infer<typeof heard>;
+/**
  * For other plugins: is this message, in this agent's chat, what the person said, and does it count like typed words? The text alone
  * never says so. Everything that isn't surely so is false. `message`: the id Paseo keeps with it. It gives out no words.
+ * `heard` is there only when it counts. Null: nothing was given in the ten minutes before, or it isn't known.
  */
-export const vouchRpc = defineRpc({ name: "voice.vouch", input: z.object({ v: z.literal(1), agent: z.string().min(1).max(200), message: z.string().min(1).max(200), text: z.string().max(20_000) }), output: z.object({ v: z.literal(1), counts: z.boolean() }) });
+export const vouchRpc = defineRpc({ name: "voice.vouch", input: z.object({ v: z.literal(1), agent: z.string().min(1).max(200), message: z.string().min(1).max(200), text: z.string().max(20_000) }), output: z.object({ v: z.literal(1), counts: z.boolean(), heard: heard.nullable().optional() }) });
 
 /** Rows in the chat. */
 export const ROW_KIND = "voice";

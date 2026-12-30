@@ -23,7 +23,18 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 - **Off:** the lines of before. Spoken words are never a permission.
 - **What typed words can't do either stays.** A question of Paseo itself, whether an agent may do something, is answered in Paseo.
 
-**The text proves nothing**, because any agent can write the same. So another plugin asks here before it takes such a message as the person's word: `voice.vouch { v: 1, agent, message, text }` answers `{ v: 1, counts }`. True only when this plugin sent that very message to that very agent, within the last 30 days (2,000 messages at most), the switch was on then and is on now, and the connection it came through is still there. Every other answer, and no answer, means that it doesn't count. On disk (`spoken.json`) are the id, the agent, the connection, the time and a mark (HMAC) of the text, never the words. Switching off forgets them all. The time in the first line is when the plugin got the words.
+**The text proves nothing**, because any agent can write the same. So another plugin asks here before it takes such a message as the person's word: `voice.vouch { v: 1, agent, message, text }` answers `{ v: 1, counts, heard? }`. True only when this plugin sent that very message to that very agent, within the last 30 days (2,000 messages at most), the switch was on then and is on now, and the connection it came through is still there. Every other answer, and no answer, means that it doesn't count. On disk (`spoken.json`) are the id, the agent, the connection, the time, a mark (HMAC) of the text and what `heard` says, never the words. Switching off forgets them all. The time in the first line is when the plugin got the words.
+
+**What a "yes" can be about.** With `counts: true` comes `heard`: what the app was given last on the same connection before the person's words came. Then the other plugin can see whether the question it has in mind was in there.
+
+    heard: null | { at, answers: [{ turn, rows: [{ message, written }], whole }], other }
+
+- **We know what the app got, not what it said aloud.** The app may shorten it, leave out a part or say nothing at all.
+- `answers` are those of the asked agent: the turn, and every row of the chat the answer is made of, with the time Paseo had for it when we read it. `whole` is false when it was cut, or when links, code, a table, an id or something in `<…>` was left out. Of a link with words the app gets the words, and that is whole.
+- `other`: there was something else in it too: what all agents do (`whats_going_on`, `how_is`), an answer that is only in Paseo, a question that is answered in Paseo, an error, or another chat's answer.
+- `at` is when the relay confirmed it. Only the last reply is told. A reply that only says how far it is ("passed on", "still working", "nothing is waiting") brings nothing and changes nothing. What came within ten seconds before is of the same go, because the app says both at once.
+- Null: nothing was given in the ten minutes before, or it isn't known: after a restart, after another chat was chosen, or when a reply was on its way or got lost. Missing: a version before 0.1.0-beta.6.
+- Only ids and times, in `spoken.json` with the message and gone with it.
 
 **The app is told the truth about it.** With the switch on, `tell_paseo` says that it can destroy something and reach others (`destructiveHint`, `openWorldHint`), because the app decides by that when to ask the person. It learns that when it reads the list of tools anew.
 

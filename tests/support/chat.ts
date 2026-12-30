@@ -11,8 +11,8 @@ export function fakeChats(ids = ["assistant"]) {
     all: new Map<string, Turn[]>(ids.map(id => [id, []])), /** The next sends fail; `taken`: Paseo had it all the same. */ fail: 0, taken: false,
     words: () => x.sent.map(s => readSpoken(s.text)?.words ?? s.text),
     /** A turn with these messages in it, still running. */
-    begin(chat: string, prompts: (string | null)[]): Turn { const t: Turn = { id: `t${x.all.get(chat)!.length + 1}`, began: Date.now(), prompts, texts: prompts.map(p => x.sent.find(s => s.id === p)?.text ?? ""), answer: null, ended: false, more: false }; x.all.get(chat)!.push(t); x.info.get(chat)!.idle = false; return t; },
-    end(chat: string, t: Turn, answer: string | null): string { t.answer = answer; t.ended = answer !== null; x.info.get(chat)!.idle = true; return t.id; },
+    begin(chat: string, prompts: (string | null)[]): Turn { const t: Turn = { id: `t${x.all.get(chat)!.length + 1}`, began: Date.now(), prompts, texts: prompts.map(p => x.sent.find(s => s.id === p)?.text ?? ""), answer: null, rows: [], ended: false, more: false }; x.all.get(chat)!.push(t); x.info.get(chat)!.idle = false; return t; },
+    end(chat: string, t: Turn, answer: string | null): string { t.answer = answer; if (answer !== null) t.rows = [{ message: `${t.id}-a`, written: t.began }]; t.ended = answer !== null; x.info.get(chat)!.idle = true; return t.id; },
   };
   const chats: Chats & { row(id: string, key: string, data: Row): Promise<void> } = {
     get: async id => { x.asked++; return x.info.get(id) ?? null; },

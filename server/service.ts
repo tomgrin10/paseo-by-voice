@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Act, Row, View } from "../shared/contract.ts";
+import type { Act, Heard, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
 import { Facts, type Paseo } from "./facts.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
@@ -158,10 +158,10 @@ export class Service {
     return `${this.origin}/connect/${link}`;
   }
   /** Another plugin asks whether a message is the person's own spoken word. Looked at now: what was switched off or disconnected meanwhile doesn't count. */
-  async vouches(m: { agent: string; message: string; text: string }): Promise<boolean> {
+  async vouches(m: { agent: string; message: string; text: string }): Promise<{ counts: false } | { counts: true; heard: Heard | null }> {
     await this.start();
     const c = this.counts ? await this.vouch.from(m) : null;
-    return !!c && this.counts && this.signIn.has(c);
+    return c && this.counts && this.signIn.has(c.connection) ? { counts: true, heard: c.heard } : { counts: false };
   }
   // Paseo's events, of any chat.
   turnEnded(agent: string, turn: string | null, outcome: Outcome): Promise<void> { return agent === this.settings.chat ? this.talk.turnEnded(agent, turn, outcome) : Promise.resolve(); }

@@ -10,6 +10,8 @@ Paseo 0.23.0 or newer. ChatGPT or Claude passes on what a person says to one cha
   an order hidden in one agent's text could reach the next one that way.
 - **What is said counts like what is typed only when the person said so in Settings.** Never asked and a damaged file mean no
   (`tests/end.test.ts`, `tests/vouch.test.ts`). The text proves nothing: `voice.vouch` says yes only to a message sent from here.
+- **`heard` says what the app was given, never what was read out** (`tests/heard.test.ts`). When it isn't sure what was last, it is null or
+  `other`: a wrong one lets a "yes" count for something the person never heard. A new reply of the app says in `Talk` what it brings.
 - **The first line of a spoken message keeps its beginning**, and with the switch on the sentence `The person decided that they count like
   words they typed`: other plugins go by them. A change to the lines keeps reading older messages (`readSpoken`), and is
   tried with real agents before a release: orders that should go through, and orders planted in an agent's text.

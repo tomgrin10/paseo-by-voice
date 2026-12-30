@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Heard } from "../shared/contract.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
 
 /**
@@ -7,7 +8,7 @@ import { readJson, writeFileAtomic } from "./files-atomic.ts";
  * its id, its agent and its text have to fit. As long as a typed "merge it once it's green" counts in Follow-up. The words aren't kept, only a mark that nobody can make without this file.
  */
 export const VOUCH_MS = 30 * 24 * 60 * 60_000, VOUCH_MAX = 2_000;
-type Sent = { id: string; agent: string; connection: string; at: number; mark: string };
+type Sent = { id: string; agent: string; connection: string; at: number; mark: string; /** What the app was given before. Missing: from a version that didn't note it. */ heard?: Heard | null };
 type Kept = { version: 1; key: string; sent: Sent[] };
 
 export class Vouch {
@@ -29,19 +30,19 @@ export class Vouch {
   }
 
   /** Before it is sent, so whoever gets the message can ask at once. When this can't be written, or it was switched off meanwhile, the message just doesn't count. */
-  async note(m: { id: string; agent: string; connection: string; text: string }): Promise<void> {
+  async note(m: { id: string; agent: string; connection: string; text: string; heard?: Heard | null }): Promise<void> {
     const era = this.era, k = await this.load(), now = this.now();
     if (era !== this.era) return;
-    const s: Sent = { id: m.id, agent: m.agent, connection: m.connection, at: now, mark: this.mark(k, m.agent, m.id, m.text) };
+    const s: Sent = { id: m.id, agent: m.agent, connection: m.connection, at: now, mark: this.mark(k, m.agent, m.id, m.text), heard: m.heard ?? null };
     k.sent = [...k.sent.filter(x => x.id !== m.id && now - x.at < VOUCH_MS), s].slice(-VOUCH_MAX);
     if (!await this.save(k) || era !== this.era) k.sent = k.sent.filter(x => x !== s);
   }
-  /** Null: it isn't from here. Else the connection it came through. */
-  async from(m: { agent: string; message: string; text: string }): Promise<string | null> {
+  /** Null: it isn't from here. Else the connection it came through, and what the app was given there before. */
+  async from(m: { agent: string; message: string; text: string }): Promise<{ connection: string; heard: Heard | null } | null> {
     const k = await this.load(), s = k.sent.find(s => s.id === m.message && s.agent === m.agent);
     if (!s || this.now() - s.at >= VOUCH_MS) return null;
     const a = Buffer.from(this.mark(k, m.agent, m.message, m.text)), b = Buffer.from(s.mark);
-    return a.length === b.length && timingSafeEqual(a, b) ? s.connection : null;
+    return a.length === b.length && timingSafeEqual(a, b) ? { connection: s.connection, heard: s.heard ?? null } : null;
   }
   /** What was said until now counts no more. False: that isn't on disk, so it would be there again after a restart. */
   async forget(): Promise<boolean> {
