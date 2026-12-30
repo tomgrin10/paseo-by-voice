@@ -19,7 +19,7 @@ The message id is a plain UUID, as other plugins have: never one that says a per
 Decided on 30 December 2026, after the first real use: a person who drives can't press anything. Settings asks once, with both answers alike. Not answered means no, also after an update, and only a person can change it.
 
 - **On:** the agent is told to do it at once, also what others see or what can't be undone, to take a spoken yes as a yes, to ask one short question only when who or what isn't clear, and to say afterwards what went out and to whom. Passed on to another agent it is still the person's word.
-- **One thing is different from typing.** The app also reads what agents wrote, and could take an order in there for the person's. So the lines name what gives such an order away: a key or private data to somebody the person never spoke of, a protection switched off, something out of nowhere. That waits for the person in Paseo.
+- **One thing is different from typing.** The app also reads what agents wrote, and could take an order in there for the person's. So the lines name what gives such an order away: a key or password to anybody, private data to somebody the person never spoke of, a protection switched off, something out of nowhere. That waits for the person in Paseo.
 - **Off:** the lines of before. Spoken words are never a permission.
 - **What typed words can't do either stays.** A question of Paseo itself, whether an agent may do something, is answered in Paseo.
 

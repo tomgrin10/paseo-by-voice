@@ -163,6 +163,13 @@ try {
   await fetch(`http://127.0.0.1:${port}/`); await Promise.all(pages.map(async ({ page }) => { await page.goto(`http://127.0.0.1:${port}/`); const skip = page.getByText("Skip setup").filter({ visible: true }).first(); if (await skip.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { await skip.click(); await skip.waitFor({ state: "hidden" }); } }));
   await shot("17-chat", ["voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
   await shot("18-chat-what-the-agent-got", ["voice-raw"], (page) => page.getByRole("button", { name: "Show what the agent got" }).filter({ visible: true }).first().click(), chatUrl, "voice-said");
+  // Whether spoken words count: asked once, and nothing counts before.
+  check("nobody was asked yet, so nothing counts", (await view()).counts === null);
+  await shot("23a-counts-ask", ["voice-counts"]);
+  await pages[0].page.getByTestId("voice-counts-on").click(); check("a press switches it on", !!await until("it is on", async () => (await view()).counts === true));
+  await shot("23b-counts-on", ["voice-counts"]);
+  await gpt.tell("What needs me today?"); check("and then the agent is told so", /count like words they typed/.test((await fs.readFile(join(root, "echo.log"), "utf8")).trim().split("\n").at(-1)));
+  await act({ do: "counts", on: false }); await shot("23c-counts-off", ["voice-counts"]);
   const asks = await gpt.tell("Touch the site"); check("a question that needs an OK is told, and only Paseo can answer it", /needs the person's OK/.test(asks), asks);
   // All agents: what is said before it is on, a project left out, and then the facts at once. There is no Follow-up here, so they are Paseo's own.
   await shot("24-reads-off", ["voice-reads"]);
