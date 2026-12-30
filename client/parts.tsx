@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
-import { Text, View, type TextStyle } from "react-native";
+import { createElement, useState, type ReactNode } from "react";
+import { Pressable, Text, View, type TextStyle } from "react-native";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { Button, errorText, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
+import { settingsGroup } from "./settings-group/index.ts";
 import { mono } from "./theme";
 
 /** What every part of the page is drawn with. */
@@ -21,10 +22,9 @@ export const open = (url: string) => void openExternalUrl(url).catch(() => undef
 export function Card({ children, testID }: { kit: Kit; children: ReactNode; testID?: string }) {
   return <SettingsCard testID={testID}><View style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}>{children}</View></SettingsCard>;
 }
-/** A group's name and what it holds. Paseo's SettingsSection has other distances inside a host's card, so this one brings none of its own: the page parts its groups. */
-export function Group({ kit: { theme: { colors }, compact }, title, children }: { kit: Kit; title: string; children: ReactNode }) {
-  return <View style={{ gap: 8 }}><Text accessibilityRole="header" style={{ color: colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 17 }}>{title}</Text>{children}</View>;
-}
+/** A group's name over its box. The page parts its groups. */
+const SettingsGroup = settingsGroup({ createElement, useState, View, Text, Pressable, Icon });
+export const Group = ({ kit: { theme, compact }, title, children }: { kit: Kit; title: string; children: ReactNode }) => <SettingsGroup title={title} theme={theme} compact={compact}>{children}</SettingsGroup>;
 /** A number that stands both beside a line and at its place in a drawing. */
 export function Dot({ kit: { theme: { colors: c } }, n }: { kit: Kit; n: number }) {
   return <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: c.foreground }}><Text style={{ color: c.surface0, fontSize: 10, lineHeight: 14, fontWeight: "700" }}>{n}</Text></View>;

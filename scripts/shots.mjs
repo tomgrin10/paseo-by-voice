@@ -90,7 +90,7 @@ try {
         const leak = await page.evaluate(k => { const t = document.body.innerText; return k.some(x => t.includes(x)); }, secrets);
         // One frame around everything: with one host each group's box has it, with two the host's card does, and what is in a group begins below its name.
         const off = await page.evaluate(two => !document.querySelector('[data-testid="voice-settings"]') ? [] : !document.querySelector('[data-testid="voice-settings"] [role="heading"]') ? ["no group names"] : [...document.querySelectorAll('[data-testid="voice-settings"] [role="heading"]')].flatMap(h => {
-          const card = h.nextElementSibling; let inner = card; while (inner && !parseFloat(getComputedStyle(inner).paddingLeft)) inner = inner.firstElementChild; if (!inner) return [`${h.textContent}: no box`];
+          let group = h; while (group && !group.querySelector('[data-testid^="voice-"]')) group = group.parentElement; const card = group.querySelector('[data-testid^="voice-"]'); let inner = card; while (inner && !parseFloat(getComputedStyle(inner).paddingLeft)) inner = inner.firstElementChild; if (!inner) return [`${h.textContent}: no box`];
           const framed = parseFloat(getComputedStyle(card).borderLeftWidth) > 0, by = Math.round(inner.getBoundingClientRect().left + parseFloat(getComputedStyle(inner).paddingLeft) - h.getBoundingClientRect().left);
           return framed !== two && Math.abs(by - (two ? 0 : 17)) <= 1 ? [] : [`${h.textContent}: ${framed ? "a frame" : "no frame"}, ${by} px in`];
         }), size.startsWith("two-hosts"));

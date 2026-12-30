@@ -10,6 +10,7 @@ import { AddWindow } from "./add-window";
 import { Busy, Card, codeText, Dot, Group, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 import { Reads, REFRESH } from "./reads";
+import { SETTINGS_GROUP_GAP } from "./settings-group/index.ts";
 import { OwnAccount } from "./where";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
@@ -41,7 +42,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   if (!v) return page.error ? <Card kit={kit}><Warning kit={kit} words={`Couldn't read these settings: ${errorText(page.error)}`} /><Button theme={theme} compact={kit.compact} title="Try again" loading={page.isFetching} onPress={() => void page.refetch()} /></Card> : <Busy kit={kit} words="Loading" />;
   const p: Page = { kit, v, doing: change.isPending ? change.variables.id : null, act: (a, id = a.do) => change.mutate({ act: a, id }), go: (to, id = to) => change.mutate({ to, id }), copied,
     copy: (text, say = "Copied") => void copyText(text).then(() => { setCopied(text); toast.show(say); }, error => { setCopied(null); toast.error(`Couldn't copy: ${errorText(error)}`); }) };
-  return <View testID="voice-settings" style={{ gap: 24, paddingBottom: 12 }}>
+  return <View testID="voice-settings" style={{ gap: SETTINGS_GROUP_GAP, paddingBottom: SETTINGS_GROUP_GAP }}>
     <Group kit={kit} title="Who answers"><Who {...p} /></Group>
     <Group kit={kit} title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</Group>
     <Group kit={kit} title="What you can do by voice"><Card kit={kit} testID="voice-counts">
