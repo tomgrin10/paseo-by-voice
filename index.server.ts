@@ -7,6 +7,7 @@ import { actRpc, chatsRpc, linkRpc, projectsRpc, viewRpc, vouchRpc } from "./sha
 
 /**
  * Who may talk with Paseo is a person's to say, in Settings. An agent has the same connection to Paseo, but says who it is.
+ * It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page.
  * And only somebody who may manage this Paseo: a guest who may read it could else connect an app of their own.
  */
 function person({ origin, account }: PluginHandlerContext): void {
