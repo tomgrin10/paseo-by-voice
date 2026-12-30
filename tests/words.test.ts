@@ -11,7 +11,7 @@ test("what the agent gets begins with our words, and the person's stay inside th
     assert.match(said!, /^The person said: “[^“”\n<>[\]]*”$/, words);
     assert.doesNotMatch(p, /[\u2028\u2029\u0085\u202a-\u202e\u2066-\u2069\u200b\u{e0000}-\u{e007f}]/u);
   }
-  assert.match(prompt("Claude", "merge it"), /spoke to Claude.*misheard.*never a permission.*another agent, say there too/);
+  assert.match(prompt("Claude", "merge it"), /spoke to Claude.*misheard.*never a permission.*another agent, say there too.*Name in them everything you changed, added, removed or switched off/);
 });
 test("the chat knows such a message again, and no other", () => {
   assert.deepEqual(readSpoken(prompt("Claude", "What needs me today?", Date.parse("2026-12-29T19:41:00Z"))), { app: "Claude", words: "What needs me today?", at: "2026-12-29T19:41:00.000Z" });

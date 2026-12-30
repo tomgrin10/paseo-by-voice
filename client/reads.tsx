@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { projectsRpc, type Act, type View as Voice } from "../shared/contract.ts";
 import { Button, errorText } from "./kit";
-import { Busy, Card, Link, row, Warning, type Kit } from "./parts";
+import { Busy, Card, fieldStyle, Link, row, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
 
 type Props = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void };
 const REFRESH = "https://help.openai.com/en/articles/12584461-developer-mode-for-apps-in-chatgpt";
+/** As many fit without scrolling: more than that, and there is a box to find one. */
+const FEW = 8;
 /** Whether the app reads about all agents itself. What that sends out is said before it is on, and projects can be left out before too. */
 export function Reads({ kit, v, doing, act }: Props) {
   const { theme, compact, t } = kit, { all, out } = v.reads, [asked, setAsked] = useState(false), [open, setOpen] = useState(false), chat = v.chat?.title ?? "the chat you choose";
@@ -32,12 +34,14 @@ export function Reads({ kit, v, doing, act }: Props) {
   </Card>;
 }
 function Projects({ kit, v, doing, act }: Props) {
-  const { theme, compact, t } = kit, c = theme.colors, list = useRpc(projectsRpc), all = useQuery({ queryKey: ["voice", "projects"], queryFn: () => list({}), staleTime: 0, retry: false }), out = new Set(v.reads.out.map(p => p.id));
+  const { theme, compact, t } = kit, c = theme.colors, list = useRpc(projectsRpc), all = useQuery({ queryKey: ["voice", "projects"], queryFn: () => list({}), staleTime: 0, retry: false }), out = new Set(v.reads.out.map(p => p.id)), [find, setFind] = useState(""), words = find.toLowerCase().split(/\s+/).filter(Boolean);
   if (all.isPending) return <Busy kit={kit} words="Loading your projects" />;
   if (all.error) return <><Warning kit={kit} words={`Couldn't read your projects: ${errorText(all.error)}`} /><View style={row}><Button theme={theme} compact={compact} title="Try again" loading={all.isFetching} onPress={() => void all.refetch()} /></View></>;
+  const many = all.data.projects.length > FEW, found = all.data.projects.filter(p => words.every(w => p.name.toLowerCase().includes(w)));
   return <View style={{ gap: 6 }} testID="voice-projects">
-    <Text style={t.meta}>{`Of a project you tick, the app reads nothing, not even its name. ${v.chat?.title ?? "Your chat"} still knows it and may speak of it.`}</Text>
-    {all.data.projects.map(p => { const on = out.has(p.id); return <Pressable key={p.id} testID={`voice-project-${p.name}`} accessibilityRole="checkbox" accessibilityLabel={`Leave out ${p.name}`} accessibilityState={{ checked: on, disabled: doing !== null }} aria-checked={on} disabled={doing !== null} onPress={() => act({ do: "leave-out", id: p.id, name: p.name.slice(0, 200), out: !on }, `project-${p.id}`)} style={{ flexDirection: "row", gap: 10, alignItems: "center", minHeight: compact ? 44 : 28 }}>
-      <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{p.name}</Text></Pressable>; })}
+    <Text style={t.meta}>{`Of a project you tick, the app reads nothing, not even its name. ${v.chat?.title ?? "Your chat"} still knows it and may speak of it, and so may agents of your other projects.`}</Text>
+    {many && <View style={{ flexDirection: "row" }}><TextInput accessibilityLabel="Find a project" value={find} onChangeText={setFind} placeholder="Find a project" placeholderTextColor={c.foregroundMuted} autoCorrect={false} autoCapitalize="none" style={fieldStyle(kit)} testID="voice-project-find" /></View>}
+    {!found.length ? <Text style={t.meta}>{words.length ? "No project is called that." : "There is no project yet."}</Text> : <ScrollView style={{ maxHeight: compact ? 352 : 252 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">{found.map(p => { const on = out.has(p.id); return <Pressable key={p.id} testID={`voice-project-${p.name}`} accessibilityRole="checkbox" accessibilityLabel={`Leave out ${p.name}`} accessibilityState={{ checked: on, disabled: doing !== null }} aria-checked={on} disabled={doing !== null} onPress={() => act({ do: "leave-out", id: p.id, name: p.name.slice(0, 200), out: !on }, `project-${p.id}`)} style={{ flexDirection: "row", gap: 10, alignItems: "center", minHeight: compact ? 44 : 28 }}>
+      <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{p.name}</Text></Pressable>; })}</ScrollView>}
   </View>;
 }

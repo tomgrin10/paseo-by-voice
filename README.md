@@ -36,7 +36,7 @@ In Settings you can let the app look up what all your agents are doing. Then "Wh
 ## Who can read it
 - **OpenAI or Anthropic** hears you and gets what the chat answers, and what all your agents write if you let the app read that. The chat can look up everything it can reach on your computer, so think about which one you pick.
 - **Cloudflare** passes it on, in your own account. The program there keeps none of it. Whoever controls that account could read along and speak in your name.
-- This plugin writes no words to disk, only times and ids.
+- This plugin writes nothing that was said to disk, only times and ids, and the names of the projects you leave out.
 
 - **Whoever knows your address** can't reach the chat, but can use up the free requests that Cloudflare gives you for the day. Then nothing works by voice until the next day.
 

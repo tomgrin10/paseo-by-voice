@@ -40,7 +40,7 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - `whats_going_on {}`: whether the chosen chat itself waits for an OK, who else waits for the person (5 at most), who runs (6 at most), how many more, and the day's line with the time it was written.
 - `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most.
 
-**Sending doesn't change.** What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly, because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call.
+**Sending doesn't change.** What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly (decided on 30 December 2026), because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call. Now such an order meets the chosen chat, which looks at it, says what it changed, and is where the person sees it. Sent directly, it would reach a working agent without that.
 
 - **Which agents there are is Paseo's to say**, so those of other computers aren't among them. **What matters is Follow-up's**, if it is there and answers within two seconds; otherwise the reply says that it is only what Paseo knows.
 - **One way to Follow-up** (`server/follow-up.ts`): four readings by name, anything else is refused before a call is made. Its Assistant's reading tools answer only to the Assistant's id, which is read anew each time. The same door leads to tools that send and start things, so nothing else in this plugin may use it.
@@ -48,6 +48,8 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **Names are agents' own words.** A name that fits exactly doesn't beat another one that fits too: both are named, and the person says which. Heard almost right is a question, never an answer. Every reply names agent, workspace and project, and never an id.
 - **Nobody is woken.** What a sleeping agent said last is read by Follow-up from disk, or not at all.
 - What was read counts for five seconds. At most 30 questions a minute.
+- **Nothing said is waited for**, so up to ten things may be worked on at once instead of three. The same words count as sent twice by the app only while it may not know that they arrived: until it goes on, looks something up, or three minutes have passed. After that they are meant again.
+- **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.
 - ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
 - **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: spoken, never a permission, and to ask the person if it doesn't fit.
 

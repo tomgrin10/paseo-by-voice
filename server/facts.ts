@@ -16,7 +16,7 @@ type Known = { /** Null: nobody works on it any more, and it still waits for the
 type All = { at: number; from: "follow-up" | "paseo"; agents: Known[] };
 export type FactsOptions = { ask: Ask; paseo: Paseo; /** Who hears the person: never one of the agents here. */ chosen: () => string | null; /** Ids of projects. */ leftOut: () => readonly string[]; now?: () => number; limitMs?: number; log?: (line: string) => void };
 
-const KEEP_MS = 5_000, LIMIT_MS = 2_000, NEEDS = 5, RUNS = 6, PAGES = 5, NAMED = 4, LAST = 400, LINE = 120, NAME = 60;
+const KEEP_MS = 5_000, LIMIT_MS = 2_000, /** Paseo's own list: without it there is nothing to say, so it gets longer. */ LONGER = 4, NEEDS = 5, RUNS = 6, PAGES = 5, NAMED = 4, LAST = 400, LINE = 120, NAME = 60;
 const text = (v: unknown): string | null => typeof v === "string" && v.trim() ? v : null;
 /** Cleaned like an answer, and cut at a word. */
 function short(s: string, max: number): string {
@@ -53,6 +53,10 @@ export class Facts {
     let t: ReturnType<typeof setTimeout>;
     return Promise.race([p.catch(e => { this.o.log?.(`Follow-up couldn't be read: ${(e as Error).name}`); return null; }), new Promise<null>(r => { t = setTimeout(() => r(null), this.o.limitMs ?? LIMIT_MS); t.unref?.(); })]).finally(() => clearTimeout(t));
   }
+  private async list(): Promise<Agent[]> {
+    let t: ReturnType<typeof setTimeout>;
+    return Promise.race([this.o.paseo.agents(), new Promise<never>((_r, no) => { t = setTimeout(() => no(new Error("too slow")), (this.o.limitMs ?? LIMIT_MS) * LONGER); t.unref?.(); })]).finally(() => clearTimeout(t));
+  }
   private async rows(): Promise<Row[] | null> {
     const page = async (n: number) => { const r = await this.o.ask("workstreams", { page: n, size: 100 }) as { rows?: unknown; pages?: unknown } | null; return r && Array.isArray(r.rows) ? { rows: r.rows as Row[], pages: Number(r.pages) || 1 } : null; };
     const first = await page(1); if (!first) return null;
@@ -68,7 +72,7 @@ export class Facts {
     return reading;
   }
   private async read(): Promise<All> {
-    const at = this.now(), [agents, rows] = await Promise.all([this.o.paseo.agents(), this.within(this.rows())]);
+    const at = this.now(), [agents, rows] = await Promise.all([this.list(), this.within(this.rows())]);
     const of = new Map((rows ?? []).flatMap((r, n) => typeof r.agentId === "string" ? [[r.agentId, { r, n }] as const] : []));
     const list = agents.map((a): { n: number; known: Known } => {
       const f = of.get(a.id);
@@ -101,9 +105,11 @@ export class Facts {
     let all: All;
     try { all = await this.all(); } catch (e) { this.o.log?.(`Paseo couldn't be read: ${(e as Error).name}`); return { text: FACTS.broken, error: true }; }
     const asked = words(who); if (!asked.length) return { text: FACTS.nobody };
-    if (asked.length === 1 && asked[0] === "assistant") return { text: FACTS.assistant };
     // Agents name themselves. So a name that fits exactly doesn't beat another that fits too: the person says which.
-    const may = all.agents.filter(a => this.may(a)), fits = may.filter(a => { const its = words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`); return asked.every(w => its.some(i => /^\d+$/.test(w) ? i === w : i.startsWith(w))); });
+    const may = all.agents.filter(a => this.may(a)), fits = may.filter(a => { const all = words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`); return asked.every(w => all.some(i => /^\d+$/.test(w) ? i === w : i.startsWith(w))); });
+    const its = all.agents.find(a => a.id !== null && a.id === this.o.chosen()), mine = !!its && asked.every(w => words(its.title).includes(w));
+    // "My Assistant" is the one they talk with, unless another one is really called that.
+    if (!fits.length && (mine || asked.length === 1 && asked[0] === "assistant")) return { text: FACTS.assistant };
     if (fits.length > 1) return { text: [`${fits.length} agents fit that name. Ask the person which one they mean. ${FACTS.marked}`, ...fits.slice(0, NAMED).map(a => `- ${called(a)} ${state(a)}`), ...(fits.length > NAMED ? [`- and ${fits.length - NAMED} more`] : [])].join("\n") };
     if (!fits.length) {
       const like = may.map(a => ({ a, n: words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`).filter(i => asked.some(w => near(w, i))).length })).filter(x => x.n).sort((x, y) => y.n - x.n).slice(0, 3);
@@ -111,7 +117,7 @@ export class Facts {
     }
     const a = fits[0]!, d = !a.id ? null : await this.within(this.o.ask("agent_digest", { agentId: a.id, steps: 10 })) as { steps?: unknown; openAsks?: unknown } | null;
     const steps = Array.isArray(d?.steps) ? d.steps as { kind?: unknown; text?: unknown }[] : null, asks = Array.isArray(d?.openAsks) ? d.openAsks.flatMap(x => text(x) ?? []) : [];
-    const last = steps ? text(steps.findLast(s => s.kind === "agent")?.text) : !a.id || a.status === "closed" ? null : await this.within(this.o.paseo.last(a.id));
+    const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. */ last = digest ? digest : !a.id || a.status === "closed" ? null : await this.within(this.o.paseo.last(a.id));
     // While that was read, the person may have left its project out.
     if (!this.may(a)) return { text: FACTS.nobody };
     return { text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${short(last, LAST)}”` : FACTS.asleep].join("\n") };
