@@ -31,7 +31,7 @@ test("a code, a renewal and a secret belong to one registration, and each key is
 });
 test("Settings' calls are refused for an agent, a schedule, a plugin and a service account", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "voice-holds-")), calls = new Map<string, any>(), stop = await contribute({ dataDir, paseo: {}, handle: (r: any, f: any) => calls.set(r.name, f), addHook: () => undefined } as any), me = { service: false, permissions: ["daemon.manage"] };
-  assert.equal(calls.size, 4);
+  assert.equal(calls.size, 5);
   for (const f of calls.values()) for (const c of [{ origin: { agentId: "a" }, account: me }, { origin: { scheduleId: "a" }, account: me }, { origin: { transport: "plugin" }, account: me }, { origin: {}, account: { service: true } }]) await assert.rejects(async () => f({ do: "cancel", to: "ChatGPT" }, c), /Only a person/);
   assert.equal((await calls.get("voice.view")({}, { origin: {}, account: me })).chat, null); await stop(); await rm(dataDir, { recursive: true, force: true });
 });

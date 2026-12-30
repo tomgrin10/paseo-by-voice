@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import type { Act, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
+import { Facts, type Paseo } from "./facts.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
+import type { Ask } from "./follow-up.ts";
 import { Mcp } from "./mcp.ts";
 import { emptyState, SignIn, type SignInState } from "./oauth.ts";
 import { Line, type SocketLike } from "./relay/line.ts";
@@ -11,25 +13,27 @@ import { Web } from "./web.ts";
 
 /** Everything together. Until somebody set it up there is no connection, no timer and no read of Paseo. */
 export type ServiceOptions = {
-  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> };
+  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> }; /** What all agents do: read only while the person lets the app hear it. */ paseo: Paseo; ask: Ask;
   cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; /** How long the relay may take to hear of Connect. */ openMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
 };
-type Settings = { version: 1; chat: string | null; ended: View["ended"] };
+type Settings = { version: 1; chat: string | null; ended: View["ended"]; reads?: View["reads"] };
 const USED_MS = 5 * 60_000;
 
 export class Service {
   private readonly o: ServiceOptions; private readonly now: () => number;
-  readonly address: Address; readonly line: Line; readonly talk: Talk; private signIn_: SignIn | null = null; private web: Web | null = null;
+  readonly address: Address; readonly line: Line; readonly talk: Talk; readonly facts: Facts; private signIn_: SignIn | null = null; private web: Web | null = null;
   private settings: Settings = { version: 1, chat: null, ended: null }; private origin: string | null = null; private title: string | null = null;
   private writing: Promise<void> = Promise.resolve(); private started: Promise<void> | null = null; private stopped = false; private busy = false; private flushed = 0; /** How long the line is in its state. */ private since = 0;
   constructor(o: ServiceOptions) {
     this.o = o; this.now = o.now ?? Date.now;
     this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, line: () => this.line.state === "off" ? null : { state: this.line.state, since: this.since, anew: () => this.line.anew() } });
-    this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
+    this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
+    this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
       ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => this.talk.sent(id, ok), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
   }
   private get signIn(): SignIn { return this.signIn_!; }
+  private get reads(): View["reads"] { return this.settings.reads ?? { all: false, out: [] }; }
   private write(name: string, data: unknown): Promise<void> {
     const text = JSON.stringify(data);
     return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).catch(e => { this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
@@ -43,8 +47,8 @@ export class Service {
       // A damaged file signs everybody out: better than letting in whoever it can't tell.
       const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
-      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
-      this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
+      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, all: () => this.reads.all, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
+      this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
       await this.follow();
     })();
   }
@@ -75,9 +79,16 @@ export class Service {
     if (id) { const c = await this.o.chats.get(id).catch(() => undefined); if (c) this.title = c.title; chat = { id, title: c?.title ?? this.title ?? "A chat", there: c === undefined || !!c && !c.archived }; }
     this.line.tell();
     const s = this.signIn.status();
-    return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), ended: this.settings.ended };
+    return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), reads: this.reads, ended: this.settings.ended };
   }
   async chatList(): Promise<{ id: string; title: string; project: string | null }[]> { return (await this.o.chats.list()).filter(c => !c.archived).map(({ id, title, project }) => ({ id, title, project })); }
+
+  /** Every project that has an agent, and those left out that have none now. */
+  async projects(): Promise<{ id: string; name: string }[]> {
+    await this.start();
+    const all = new Map(this.reads.out.map(p => [p.id, p])); for (const { project } of await this.o.paseo.agents()) if (project) all.set(project.id, project);
+    return [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
 
   async act(a: Act): Promise<View> {
     await this.start();
@@ -88,6 +99,9 @@ export class Service {
         // First nobody hears the old one any more, then the new one is written down.
         this.settings.chat = a.id; this.title = c?.title ?? null; await this.talk.drop(null); await this.write("settings.json", this.settings);
       }
+    } else if (a.do === "reads" || a.do === "leave-out") {
+      this.settings.reads = a.do === "reads" ? { ...this.reads, all: a.all } : { ...this.reads, out: [...this.reads.out.filter(p => p.id !== a.id), ...(a.out ? [{ id: a.id, name: a.name }] : [])] };
+      await this.write("settings.json", this.settings);
     } else if (a.do === "make") await this.address.makeQuick();
     else if (a.do === "make-with") await this.address.make(a.token.trim(), a.account);
     else if (a.do === "kept") { await this.address.claimed(a.yes); await this.follow(); }
@@ -98,6 +112,7 @@ export class Service {
     else if (a.do === "remove") {
       // The relay forgets our keys while it still can.
       this.signIn.disconnect("all"); this.signIn.moveTo(null); this.line.tell();
+      delete this.settings.reads; await this.write("settings.json", this.settings);
       await this.talk.drop(null); await this.address.remove(null); this.origin = null; await this.follow();
     }
     this.line.tell();

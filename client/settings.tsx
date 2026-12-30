@@ -9,6 +9,7 @@ import { Button, errorText } from "./kit";
 import { AddWindow } from "./add-window";
 import { Busy, Card, codeText, Dot, fieldStyle, Lines, Link, open, row, Step, useKit, Warning, type Kit } from "./parts";
 import { pressed } from "./press";
+import { Reads } from "./reads";
 
 /** One page: who answers, the way in through ChatGPT or Claude in three steps, and what can be done by voice. */
 const KEY = ["voice", "view"], TERMS = "https://www.cloudflare.com/terms/", PRIVACY = "https://www.cloudflare.com/privacypolicy/", TOKENS = "https://dash.cloudflare.com/profile/api-tokens";
@@ -42,6 +43,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   return <View testID="voice-settings" style={{ gap: 20 }}>
     <SettingsSection title="Who answers"><Who {...p} /></SettingsSection>
     <SettingsSection title="In the ChatGPT or Claude app">{v.connections.length ? <Connected {...p} /> : <SetUp {...p} />}</SettingsSection>
+    <SettingsSection title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></SettingsSection>
     <SettingsSection title="What you can do by voice"><Card kit={kit}>
       <Text style={kit.t.body}>Ask, look things up, and start work that can be undone.</Text>
       <Text style={kit.t.meta}>Your agent is told that your words were spoken and may be misheard, and to keep whatever others would see or can't be undone for your press in Paseo.</Text>
@@ -61,7 +63,7 @@ function Who(p: Page) {
   return <Card kit={kit} testID="voice-who">
     {choosing ? <Chats kit={kit} now={v.chat?.id ?? null} busy={doing !== null} onClose={() => setChoosing(false)} onPick={id => { act({ do: "chat", id }); setChoosing(false); }} />
       : <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label} numberOfLines={1}>{v.chat ? `Your words go to ${v.chat.title}` : "Choose who hears you"}</Text><Text style={t.meta}>Only this chat hears you and answers.</Text></View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label} numberOfLines={1}>{v.chat ? `Your words go to ${v.chat.title}` : "Choose who hears you"}</Text><Text style={t.meta}>{v.reads.all ? "It hears you, answers, and passes on what is meant for another agent." : "Only this chat hears you and answers."}</Text></View>
         <Btn p={p} id="choose" title={v.chat ? "Change" : "Choose"} kind={v.chat ? "secondary" : "primary"} onPress={() => setChoosing(true)} />
       </View>}
     {v.chat && !v.chat.there && !choosing ? <Warning kit={kit} words="This chat was archived or deleted. Choose another one: until then nobody hears you." /> : null}

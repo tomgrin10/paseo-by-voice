@@ -11,6 +11,7 @@ export const view = z.object({
   /** What the app is given. */ mcp: z.string().nullable(),
   connect: z.object({ app, until: z.number(), /** Typed on the page. */ page: z.string().nullable(), /** Said in the app. */ code: z.string().nullable(), waiting: z.number() }).nullable(),
   connections: z.array(z.object({ id: z.string(), app, at: z.number(), used: z.number() })),
+  /** Whether the app may read what every agent does and said last, and which projects it never hears of. */ reads: z.object({ all: z.boolean(), out: z.array(z.object({ id: z.string(), name: z.string() })) }),
   /** A connection that ended without the person: shown until they read it. */ ended: z.object({ app, why: z.enum(["code", "stolen"]), at: z.number() }).nullable(),
 });
 export type View = z.infer<typeof view>;
@@ -23,12 +24,15 @@ export const actInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("kept"), yes: z.boolean() }),
   z.object({ do: z.literal("cancel") }),
   z.object({ do: z.literal("disconnect"), id: z.string().max(40) }),
+  /** What all agents write goes to the app from then on. */ z.object({ do: z.literal("reads"), all: z.boolean() }),
+  z.object({ do: z.literal("leave-out"), id: z.string().min(1).max(1_000), name: z.string().max(200), out: z.boolean() }),
   z.object({ do: z.literal("here") }),
   z.object({ do: z.literal("read") }),
   /** `gone`: they said that the apps don't have it any more. */ z.object({ do: z.literal("remove"), gone: z.literal(true) }),
 ]);
 export type Act = z.infer<typeof actInput>;
 export const actRpc = defineRpc({ name: "voice.act", input: actInput, output: view });
+export const projectsRpc = defineRpc({ name: "voice.projects", input: z.object({}), output: z.object({ projects: z.array(z.object({ id: z.string(), name: z.string() })) }) });
 /** Links that let somebody in: each only by a press, and never in the view. */
 export const linkRpc = defineRpc({ name: "voice.link", input: z.object({ to: z.enum(["ChatGPT", "Claude", "keep", "cloudflare"]) }), output: z.object({ url: z.string().nullable() }) });
 

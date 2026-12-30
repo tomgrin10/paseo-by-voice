@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, ".."), read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const pack = JSON.parse(read("package.json")) as { files: string[]; dependencies?: object };
-const shipped = pack.files.flatMap(f => f.endsWith("/") ? (readdirSync(join(ROOT, f), { recursive: true }) as string[]).map(n => f + n) : [f]).filter(f => /\.tsx?$/.test(f));
+const shipped = pack.files.flatMap(f => f.endsWith("/") ? (readdirSync(join(ROOT, f), { recursive: true }) as string[]).map(n => f + n) : [f]).filter(f => /\.(?:tsx?|mjs)$/.test(f));
 const importsOf = (text: string) => [...text.matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map(m => m[1]!);
 /** What Paseo has for a plugin. Anything else, a type too, can't be found once the plugin is installed. */
 const THERE = [/^@getpaseo\/plugin(\/|$)/, /^node:/, /^react$/, /^react-native$/, /^@tanstack\/react-query$/, /^zod$/];

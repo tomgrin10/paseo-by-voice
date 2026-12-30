@@ -7,9 +7,9 @@ import { SAYS, Talk } from "../server/talk.ts";
 import { fakeChats } from "./support/chat.ts";
 import { until } from "./support/until.ts";
 
-async function setup(t: TestContext, o: { holdMs?: number; now?: () => number; ids?: string[] } = {}) {
+async function setup(t: TestContext, o: { holdMs?: number; now?: () => number; ids?: string[]; quick?: () => boolean } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "voice-talk-")), file = join(folder, "waiting.json"), chat = fakeChats(o.ids), x = chat.x; let chosen: string | null = "assistant", call = 0; const passed: string[] = [];
-  const make = () => new Talk({ file, times: join(folder, "times.json"), chats: chat.chats, chosen: () => chosen, holdMs: o.holdMs ?? 150, now: o.now, onPassed: (agent, app) => passed.push(`${agent} ${app}`) });
+  const make = () => new Talk({ file, times: join(folder, "times.json"), chats: chat.chats, chosen: () => chosen, holdMs: o.holdMs ?? 150, now: o.now, quick: o.quick, onPassed: (agent, app) => passed.push(`${agent} ${app}`) });
   const s = { file, x, passed, talk: make(), again: () => { s.talk = make(); }, choose: (id: string | null) => { chosen = id; },
     tell: async (words: string, who = "a", arrives = true) => { const id = ++call, r = await s.talk.tell(who, "ChatGPT", words, id); s.talk.sent(id, arrives); return r.text; },
     hear: async (who = "a", arrives = true) => { const id = ++call, r = await s.talk.hear(who, id); s.talk.sent(id, arrives); return r.text; },
@@ -200,4 +200,17 @@ test("another chat's turns ask Paseo nothing", async t => {
   const s = await setup(t); s.x.asked = 0;
   await s.talk.turnEnded("assistant", "t1", "completed"); await s.talk.needsOk("assistant");
   assert.equal(s.x.asked, 0);
+});
+test("while the app reads the facts itself, what is said isn't waited for, and the answer comes when it is asked for", async t => {
+  let quick = true; const s = await setup(t, { holdMs: 60_000, quick: () => quick });
+  assert.equal(await s.tell("For Export in Shop: use the blue one"), SAYS.passed);
+  assert.match(s.x.sent[0]!.text, /ChatGPT can also read what the person's agents wrote, so if this doesn't fit what the person is doing, ask them in Paseo first\./); assert.equal(s.x.words()[0], "For Export in Shop: use the blue one");
+  await s.answers("Export has it.");
+  assert.match(await s.tell("And hurry"), /^First, the answer to what was said before\. .*“Export has it\.”.* when the person asks\.$/);
+  await s.answers("Told it."); assert.match(await s.hear(), /“Told it\.”/);
+  quick = false; void s.tell("As before"); await until("it was sent", () => s.x.sent.length === 3); assert.doesNotMatch(s.x.sent[2]!.text, /can also read/);
+  await s.answers("Yes.");
+});
+test("while the app reads the facts itself, asking too early says so after a moment, and doesn't ask on", async t => {
+  const s = await setup(t, { holdMs: 30, quick: () => true }); await s.tell("Compare the offers"); assert.equal(await s.hear(), SAYS.notYet);
 });

@@ -41,3 +41,6 @@ test("a long one ends at a whole sentence and says that there is more", () => {
   assert.ok(more && cut && text.length <= MAX_HEARD && text.endsWith("again."));
   assert.ok(heard("word ".repeat(400)).text.length <= MAX_HEARD + 1);
 });
+test("the beginning by which other plugins know that words were spoken stays as it is, in every mode", () => {
+  for (const all of [false, true]) { const text = prompt("ChatGPT", "Yes, take B", Date.parse("2026-03-04T09:00:00Z"), all); assert.ok(text.startsWith("[Paseo by voice, a plugin, wrote this message at 2026-03-04T09:00:00.000Z. The person spoke")); assert.equal(readSpoken(text)?.words, "Yes, take B"); }
+});

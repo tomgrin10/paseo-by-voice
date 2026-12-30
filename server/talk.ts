@@ -30,12 +30,12 @@ type Live = { key: string; /** The call that brought it is still open. */ open: 
  * One call in numbers, to see where time goes. `at`: when it came. The others are milliseconds after that: Paseo had taken the
  * words, Paseo said that the turn is over, the reply was ready, the relay confirmed it (`ok`) or didn't. `answers`: how many it brought.
  */
-export type Times = { at: number; tool: "tell" | "hear"; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
+export type Times = { at: number; tool: "tell" | "hear" | "all" | "one"; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
 const TIMES = 100;
-export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
+export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true };
 
-export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000;
+export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, QUICK_MS = 3_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000;
 /** So often `hear_from_paseo` is asked for by us for one thing said: about four minutes. */
 const ASKS = 6;
 const ONCE = ", to tell the person once, in a few words of your own. Keep every question, and everything that wasn't done";
@@ -47,6 +47,8 @@ export const SAYS = {
   full: "NOT delivered. Three things are still waiting for an answer. Use hear_from_paseo for them first.",
   unsure: "It is NOT known whether Paseo took this. Don't send it again by yourself. Tell the person that you can't say whether it arrived and that Paseo shows it.",
   working: "Delivered. Paseo is working on it. Tell the person so in a few words. Then call hear_from_paseo, without asking the person first.",
+  passed: "Delivered. It is passed to the person's Assistant. Tell the person so in a few words, and don't wait for the answer. When they ask for it, call hear_from_paseo.",
+  notYet: "Still working on it. Tell the person, and that they can ask again. Don't ask again by yourself.",
   still: "Still working on it. Call hear_from_paseo again. Say something only if the person speaks.",
   later: "Still working on it, and this takes longer. Don't ask again by yourself. Tell the person that Paseo is still working, that the answer comes first the next time they ask Paseo something, and that it is also in Paseo.",
   same: "Nothing new. Don't say the last answer again, unless it never reached you or the person asks for it. Here it is:",
@@ -97,6 +99,10 @@ export class Talk {
     }).catch(e => { this.o.log?.(`the times couldn't be saved: ${(e as Error).name}`); });
   }
 
+  /** A call that only looks something up. */
+  read(tool: "all" | "one", connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> { return this.timed(tool, connection, call, run); }
+  /** An answer is there that this connection hasn't heard. */
+  waits(connection: string): boolean { return this.of(connection).some(s => s.over); }
   tell(connection: string, app: App, words: string, call: number): Promise<Reply> { return this.timed("tell", connection, call, () => this.say(connection, app, words, call)); }
   private async say(connection: string, app: App, words: string, call: number): Promise<Reply> {
     await this.load();
@@ -126,9 +132,9 @@ export class Talk {
     // While that was written the person may have ended it, or the computer may have slept. Then it isn't sent.
     const ended = !this.said.includes(s) || this.o.chosen() !== agent;
     if (ended || this.now() - began > HOLD_MS) { this.said = this.said.filter(x => x !== s); this.live.delete(s.id); await this.save(); return no(ended ? SAYS.ended : SAYS.slow); }
-    if (!await this.give(s, prompt(app, clean, now))) { l.open = false; l.missed = true; return no(SAYS.unsure); }
+    if (!await this.give(s, prompt(app, clean, now, !!this.o.quick?.()))) { l.open = false; l.missed = true; return no(SAYS.unsure); }
     const c = this.clock.get(call)?.t; if (c) c.taken = this.now() - c.at;
-    return this.wait(connection, call, until, s);
+    return this.wait(connection, call, this.o.quick?.() ? this.now() : until, s);
   }
   /** The same words, and the app may not know that they arrived. They don't run a second time. */
   private async again(s: Said, connection: string, call: number, until: number, clean: string): Promise<Reply> {
@@ -136,7 +142,7 @@ export class Talk {
     if (l.missed) {
       // Maybe it never got there. Only if the chat surely doesn't have it, it goes out once more, under the same id.
       const there = await this.o.chats.turns(s.agent).then(all => all.some(t => t.prompts.includes(s.id)), () => null);
-      if (there === null || !there && !await this.give(s, prompt(s.app, clean, s.at))) return { text: SAYS.unsure, error: true };
+      if (there === null || !there && !await this.give(s, prompt(s.app, clean, s.at, !!this.o.quick?.()))) return { text: SAYS.unsure, error: true };
       delete l.missed; if (s.over === "lost") delete s.over;
     }
     const c = { told: [] as string[], sent: s.id, connection }; this.calls.set(call, c);
@@ -148,7 +154,7 @@ export class Talk {
     for (let n = 0; n < 2 && this.said.includes(s); n++) try { await this.o.chats.send(s.agent, text, s.id); return true; } catch (e) { this.o.log?.(`Paseo didn't take it: ${(e as Error).name}`); }
     try { return (await this.o.chats.turns(s.agent)).some(t => t.prompts.includes(s.id)); } catch { return false; }
   }
-  hear(connection: string, call: number): Promise<Reply> { return this.timed("hear", connection, call, async () => { await this.load(); this.goesOn(connection); return this.wait(connection, call, this.now() + (this.o.holdMs ?? HOLD_MS)); }); }
+  hear(connection: string, call: number): Promise<Reply> { return this.timed("hear", connection, call, async () => { await this.load(); this.goesOn(connection); return this.wait(connection, call, this.now() + (this.o.quick?.() ? Math.min(QUICK_MS, this.o.holdMs ?? HOLD_MS) : this.o.holdMs ?? HOLD_MS)); }); }
 
   /** The app asks for the answer or says something else: so it heard that the last one arrived. */
   private goesOn(connection: string): void {
@@ -172,7 +178,8 @@ export class Talk {
       if (asks) { this.live.get(asks.id)!.asks = "told"; return { text: SAYS.asks }; }
       if (!open.length) { const last = this.last.get(connection); return { text: last && this.now() - last.at < AGAIN_MS ? `${SAYS.same} ${last.text.replaceAll(ONCE, "")}` : SAYS.nothing }; }
       if (this.now() >= until) {
-        if (just) return { text: SAYS.working };
+        if (just) return { text: this.o.quick?.() ? SAYS.passed : SAYS.working };
+        if (this.o.quick?.()) return { text: SAYS.notYet };
         const n = Math.max(...open.map(s => { const l = this.liveOf(s); return ++l.asked; }));
         return { text: n >= ASKS ? SAYS.later : SAYS.still };
       }
@@ -200,7 +207,7 @@ export class Talk {
     }
     const text = words.join(" ");
     c.text = text;
-    return { text: working ? `First, the answer to what was said before. ${text} What was said now is delivered too, and Paseo is working on it. Call hear_from_paseo for it.` : text };
+    return { text: working ? `First, the answer to what was said before. ${text} What was said now is delivered too, and Paseo is working on it. ${this.o.quick?.() ? "Call hear_from_paseo for it when the person asks." : "Call hear_from_paseo for it."}` : text };
   }
   private words(s: Said, t: Turn | undefined): string {
     if (s.over !== "completed") return ENDS[s.over ?? "lost"];

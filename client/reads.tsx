@@ -1,0 +1,43 @@
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { useRpc } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { useQuery } from "@tanstack/react-query";
+import { projectsRpc, type Act, type View as Voice } from "../shared/contract.ts";
+import { Button, errorText } from "./kit";
+import { Busy, Card, Link, row, Warning, type Kit } from "./parts";
+import { pressed } from "./press";
+
+type Props = { kit: Kit; v: Voice; doing: string | null; act: (a: Act, id?: string) => void };
+const REFRESH = "https://help.openai.com/en/articles/12584461-developer-mode-for-apps-in-chatgpt";
+/** Whether the app reads about all agents itself. What that sends out is said before it is on, and projects can be left out before too. */
+export function Reads({ kit, v, doing, act }: Props) {
+  const { theme, compact, t } = kit, { all, out } = v.reads, [asked, setAsked] = useState(false), [open, setOpen] = useState(false), chat = v.chat?.title ?? "the chat you choose";
+  const btn = (id: string, title: string, onPress: () => void, kind?: "primary" | "ghost", icon?: string) => <Button theme={theme} compact={compact} title={title} kind={kind} icon={icon} onPress={onPress} {...pressed(doing, id)} testID={`voice-${id}`} />;
+  const line = (label: string, meta: string, button: React.ReactNode) => <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{label}</Text><Text style={t.meta}>{meta}</Text></View>{button}</View>;
+  const fold = <><View style={row}>{btn("projects", out.length ? `Leave projects out (${out.length})` : "Leave projects out", () => setOpen(!open), "ghost", open ? "ChevronDown" : "ChevronRight")}</View>{open ? <Projects {...{ kit, v, doing, act }} /> : null}</>;
+  return <Card kit={kit} testID="voice-reads">
+    {all ? <>
+      {line("All your agents", `It can read what they are doing and what they said last, but not write to them. What you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
+      <Text style={t.meta}>This text goes to OpenAI or Anthropic, and passes through Cloudflare.</Text>
+      {fold}
+      <Text style={t.meta}>Does ChatGPT say that it can't look this up? Then its owner or admin has to press Refresh for Paseo there once. <Link kit={kit} title="How that works" url={REFRESH} /></Text>
+    </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing. Then it can answer that itself, without waiting for a chat.", btn("reads-ask", "All my agents", () => setAsked(true)))
+      : <>
+        <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
+        <Text style={t.body}>{`It can only read. What you say goes to ${chat}, also when it is meant for another agent.`}</Text>
+        {fold}
+        <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>
+      </>}
+  </Card>;
+}
+function Projects({ kit, v, doing, act }: Props) {
+  const { theme, compact, t } = kit, c = theme.colors, list = useRpc(projectsRpc), all = useQuery({ queryKey: ["voice", "projects"], queryFn: () => list({}), staleTime: 0, retry: false }), out = new Set(v.reads.out.map(p => p.id));
+  if (all.isPending) return <Busy kit={kit} words="Loading your projects" />;
+  if (all.error) return <><Warning kit={kit} words={`Couldn't read your projects: ${errorText(all.error)}`} /><View style={row}><Button theme={theme} compact={compact} title="Try again" loading={all.isFetching} onPress={() => void all.refetch()} /></View></>;
+  return <View style={{ gap: 6 }} testID="voice-projects">
+    <Text style={t.meta}>{`Of a project you tick, the app reads nothing, not even its name. ${v.chat?.title ?? "Your chat"} still knows it and may speak of it.`}</Text>
+    {all.data.projects.map(p => { const on = out.has(p.id); return <Pressable key={p.id} testID={`voice-project-${p.name}`} accessibilityRole="checkbox" accessibilityLabel={`Leave out ${p.name}`} accessibilityState={{ checked: on, disabled: doing !== null }} aria-checked={on} disabled={doing !== null} onPress={() => act({ do: "leave-out", id: p.id, name: p.name.slice(0, 200), out: !on }, `project-${p.id}`)} style={{ flexDirection: "row", gap: 10, alignItems: "center", minHeight: compact ? 44 : 28 }}>
+      <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.foregroundMuted, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}</View><Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{p.name}</Text></Pressable>; })}
+  </View>;
+}
