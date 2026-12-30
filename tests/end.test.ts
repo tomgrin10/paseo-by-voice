@@ -289,3 +289,8 @@ test("disconnected and removed: the keys are worth nothing", async () => {
   assert.deepEqual([v.address.state, v.line, v.mcp, v.connections.length], ["none", "off", null, 0]);
   assert.equal((await last.a.rpc("tools/list")).status, 401);
 });
+test("somebody who hasn't said the digits yet doesn't stand in the way of going back", async () => {
+  await s.act({ do: "make" }); await s.address.idle(); await until("it proved itself", async () => (await s.view()).address.state === "keep"); await s.act({ do: "kept", yes: true }); await connected(); origin = (await s.view()).mcp!.replace(/\/mcp$/, "");
+  const { a } = await signIn(); assert.equal((await s.view()).connect!.waiting, 1); assert.deepEqual((await s.view()).connections, []);
+  const v = await s.act({ do: "kept", yes: false }); assert.deepEqual([v.address.state, v.line, v.connect, v.mcp], ["none", "off", null, null]); assert.notEqual((await a.rpc("tools/list").catch(() => ({ status: 0 }))).status, 200);
+});

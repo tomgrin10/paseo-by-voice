@@ -96,7 +96,7 @@ function SetUp(p: Page) {
   return <Card kit={kit} testID="voice-setup">
     <Ended {...p} />
     <Step kit={kit} n={1} first title="Your own address on the internet" hint="A small program at Cloudflare, in your own account. It passes your words on and keeps none of them. Your computer stays closed." state={ready ? "done" : now === 1 ? "now" : "later"}>
-      {!v.chat ? null : ready ? <><LineState {...p} /><StillClaim {...p} onOwn={() => setHand(true)} /></> : <Address {...p} hand={hand} setHand={setHand} />}
+      {!v.chat ? null : ready ? v.address.gone ? <Gone {...p} onOwn={() => setHand(true)} /> : <><LineState {...p} /><StillClaim {...p} onOwn={() => setHand(true)} /></> : <Address {...p} hand={hand} setHand={setHand} />}
     </Step>
     <Step kit={kit} n={2} title="Add it in ChatGPT or Claude" hint="Do this once on a computer. After that it works in the app on your phone too." state={now === 2 ? "now" : now > 2 ? "done" : "later"}>{now === 2 ? <AddIt {...p} /> : null}</Step>
     <Step kit={kit} n={3} title="Say the digits" hint="So Paseo knows that it's you and nobody else." state={now === 3 ? "now" : "later"}>{now === 3 ? <SayIt {...p} /> : null}</Step>
@@ -105,7 +105,7 @@ function SetUp(p: Page) {
 /** Cloudflare's own page can say no, so nothing goes on before the person saw it in their account. */
 function Claim({ onOwn, back, ...p }: Page & { /** The next thing they see is where the token goes. */ onOwn: () => void; back: ReactNode }) {
   const { kit, v: { address: a }, go, act } = p, { t } = kit, left = useLeft(a.until), [failed, setFailed] = useState(false);
-  if (failed) return <ItFailed {...p} onOwn={onOwn} onBack={() => setFailed(false)} />;
+  if (failed) return <Anew {...p} {...FAILED} note="The first two throw this address away. Nothing uses it yet." back="Back to Claim" onOwn={onOwn} onBack={() => setFailed(false)} />;
   return <>
     <Text style={t.body}>Now make it yours. Cloudflare's page opens: sign in or make a free account there, and press Claim.</Text>
     <View style={row}><Btn p={p} id="keep" title="Open Cloudflare" icon="ExternalLink" kind="primary" onPress={() => go("keep")} /></View>
@@ -117,25 +117,34 @@ function Claim({ onOwn, back, ...p }: Page & { /** The next thing they see is wh
     {back}
   </>;
 }
-/** An account they have needs no Claim, so it comes first. Both throw this address away. */
-function ItFailed({ onOwn, onBack, ...p }: Page & { onOwn: () => void; onBack: () => void }) {
+/** The two ways to begin anew. An account they have needs no Claim, so it comes first. Both throw this address away. */
+function Anew({ title, words, note, back, onOwn, onBack, ...p }: Page & { title: string; words: string; note: string; back: string; onOwn: () => void; onBack: () => void }) {
   const { kit, act } = p, { t } = kit;
-  return <View testID="voice-claim-failed" style={{ gap: 10 }}>
-    <Text style={t.label}>It didn't work</Text>
-    <Text style={t.body}>Reload Cloudflare's page and press Claim once more. If that doesn't help, use a Cloudflare account you have, or one you just made there: that way needs no Claim.</Text>
+  return <View testID="voice-anew" style={{ gap: 10 }}>
+    <Text style={t.label}>{title}</Text>
+    <Text style={t.body}>{words}</Text>
     <View style={row}>
-      <Btn p={p} id="failed-own" title="Use an account I have" kind="primary" onPress={() => { onOwn(); act({ do: "kept", yes: false }, "failed-own"); }} />
-      <Btn p={p} id="failed-again" title="Start again" onPress={() => act({ do: "kept", yes: false }, "failed-again")} />
-      <Btn p={p} id="failed-back" title="Back to Claim" icon="ChevronLeft" kind="ghost" onPress={onBack} />
+      <Btn p={p} id="anew-own" title="Use an account I have" kind="primary" onPress={() => { onOwn(); act({ do: "kept", yes: false }, "anew-own"); }} />
+      <Btn p={p} id="anew-again" title="Start again" onPress={() => act({ do: "kept", yes: false }, "anew-again")} />
+      <Btn p={p} id="anew-back" title={back} icon="ChevronLeft" kind="ghost" onPress={onBack} />
     </View>
-    <Text style={t.meta}>The first two throw this address away. Nothing uses it yet.</Text>
+    <Text style={t.meta}>{note}</Text>
   </View>;
+}
+const FAILED = { title: "It didn't work", words: "Reload Cloudflare's page and press Claim once more. If that doesn't help, use a Cloudflare account you have, or one you just made there: that way needs no Claim." };
+/** What is left elsewhere once they said that it's theirs. */
+const LEFT = "The first two throw this address away here. If Cloudflare shows the program in your account after all, delete it there. And if you already added Paseo in ChatGPT or Claude, delete it there too.";
+/** The hour is over and it doesn't answer. This computer may only be offline, so it is asked. */
+function Gone({ onOwn, ...p }: Page & { onOwn: () => void }) {
+  const [asked, setAsked] = useState(false);
+  if (asked) return <Anew {...p} title="Set up a new address?" words="First look whether this computer is online, and whether Cloudflare still shows the program in your account. If it does, wait: the address comes back by itself." note={LEFT} back="Not now" onOwn={onOwn} onBack={() => setAsked(false)} />;
+  return <><Warning kit={p.kit} words="The address doesn't answer any more. If it wasn't claimed at Cloudflare in time, it is gone." /><View style={row}><Btn p={p} id="gone" title="Set up a new one" onPress={() => setAsked(true)} /></View></>;
 }
 /** They said that it's theirs. While the hour lasts they can still go back, and later nobody can. */
 function StillClaim({ onOwn, ...p }: Page & { /** Missing: an app is connected, so it can only be removed. */ onOwn?: () => void }) {
   const { kit, v: { address: a }, go } = p, { t } = kit, left = useLeft(a.claim ? a.until : null), [failed, setFailed] = useState(false);
   if (!a.claim || a.state === "keep") return null;
-  if (failed && onOwn) return <ItFailed {...p} onOwn={onOwn} onBack={() => setFailed(false)} />;
+  if (failed && onOwn) return <Anew {...p} {...FAILED} note={LEFT} back="Back" onOwn={onOwn} onBack={() => setFailed(false)} />;
   return <View testID="voice-still-claim" style={{ gap: 8 }}>
     <Text style={t.meta}>{`Not sure that Cloudflare shows it in your account? ${left}. If it isn't yours by then, Cloudflare deletes it.`}</Text>
     <View style={row}><Btn p={p} id="keep-again" title="Open the claim page again" icon="ExternalLink" onPress={() => go("keep", "keep-again")} />{onOwn ? <Btn p={p} id="kept-undo" title="It didn't work" kind="ghost" onPress={() => setFailed(true)} /> : null}</View>

@@ -134,7 +134,7 @@ export class Service {
     else if (a.do === "make-leave") this.address.leave();
     else if (a.do === "kept") {
       // An app that has the address has to forget it first: that is what removing asks for.
-      if (!a.yes && this.signIn.connections().length) throw new Error("An app is connected already. Disconnect it first, or remove everything below.");
+      if (!a.yes && this.signIn.connections().some(c => !c.waits)) throw new Error("An app is connected already. Disconnect it first, or remove everything below.");
       if (!a.yes) this.signIn.close();
       await this.address.claimed(a.yes); await this.follow();
     }

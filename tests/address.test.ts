@@ -49,6 +49,15 @@ test("back at every step: what is being made is stopped or taken away, and the o
   // And one that was just written down.
   const save = (a as any).save.bind(a); (a as any).save = async (f: unknown) => { await save(f); delete (a as any).save; (a as any).run.left = true; }; await a.make(TOKEN, null); await a.idle(); await none(); assert.equal(cf.script, null);
 });
+test("a yes that was too early, the hour is over and Cloudflare deleted it: they can begin anew", async t => {
+  const { a, s, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(true); await state("ready");
+  s.now += 61 * 60_000; s.there = () => "http://127.0.0.1:9/"; await a.claimed(false); assert.notEqual((await a.view()).state, "none", "not known to be gone yet");
+  await until("gone", async () => { (a as any).looked = 0; return (await a.view()).gone; }); assert.equal((await a.view()).state, "ready"); await a.claimed(false); assert.equal((await a.view()).state, "none");
+});
+test("nothing is made any more once the plugin stops, also not the next one after going back", async t => {
+  const { a, cf } = await setup(t); let go = () => {}; cf.hold = new Promise<void>(r => { go = r; }); void a.makeQuick(); await until("it is being uploaded", () => cf.calls.some(c => c.startsWith("PUT")));
+  await a.claimed(false); const next = a.makeQuick(), stop = a.stop(); go(); cf.hold = null; await stop; await next; await a.idle(); assert.equal(cf.calls.filter(c => /POST .*previews$/.test(c)).length, 1, cf.calls.join()); assert.equal(cf.script, null); await a.makeQuick(); await a.idle(); assert.equal((await a.view()).state, "none");
+});
 test("a yes that was too early can be taken back until the hour is over, and then no more", async t => {
   const { a, s, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(true); await state("ready"); await a.claimed(true); assert.equal((await a.view()).state, "ready"); await a.claimed(false); assert.equal((await a.view()).state, "none"); assert.equal(await a.claimLink(), null);
   await a.makeQuick(); await a.idle(); await state("keep"); await a.claimed(true); await state("ready"); s.now += 61 * 60_000; await a.claimed(false); assert.notEqual((await a.view()).state, "none"); await a.idle();

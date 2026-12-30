@@ -123,16 +123,16 @@ try {
   let_go(); cf.hold = null; await until("it is there", async () => (await view()).address.state === "starting", 60_000); await shot("9-waiting-for-it", ["voice-go-back"]);
   cf.quiet = false; await until("it answers", async () => (await view()).address.state === "keep", 60_000);
   await shot("10-keep-it", ["voice-claimed"]);
-  await shot("10b-it-did-not-work", ["voice-claim-failed"], (_p, id) => id("voice-failed").click());
+  await shot("10b-it-did-not-work", ["voice-anew"], (_p, id) => id("voice-failed").click());
   // Using an account they have throws this one away and shows at once where the token goes.
-  { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await pages[0].page.goto(settings); await id("voice-failed").waitFor({ timeout: 40_000 }); await id("voice-failed").click(); await id("voice-failed-own").click(); await id("voice-own").waitFor({ timeout: 20_000 }); check("it didn't work: one press leads to the account they have, and the address is gone", (await view()).address.state === "none" && cf.script === null); }
+  { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await pages[0].page.goto(settings); await id("voice-failed").waitFor({ timeout: 40_000 }); await id("voice-failed").click(); await id("voice-anew-own").click(); await id("voice-own").waitFor({ timeout: 20_000 }); check("it didn't work: one press leads to the account they have, and the address is gone", (await view()).address.state === "none" && cf.script === null); }
   cf.quiet = true; await act({ do: "make-with", token: TOKEN, account: null }); await until("in their account, not there yet", async () => (await view()).address.state === "starting", 60_000); await shot("10c-waiting-in-their-account", ["voice-go-back"]);
   { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await id("voice-go-back").click(); await id("voice-make").waitFor({ timeout: 20_000 }); check("one press goes back to the choice, without a tick", await id("voice-hand").isVisible() && (await view()).address.state === "none"); cf.quiet = false; }
   await act({ do: "make" }); await until("a new one answers", async () => (await view()).address.state === "keep", 60_000);
   check("before it is kept: no line and nobody can connect", (await view()).line === "off" && await link("ChatGPT").then(() => false, () => true));
   await act({ do: "kept", yes: true }); await until("the line", async () => (await view()).line === "connected", 60_000);
   await shot("11-connect", ["voice-still-claim"]);
-  await shot("11b-said-yes-too-early", ["voice-claim-failed"], (_p, id) => id("voice-kept-undo").click());
+  await shot("11b-said-yes-too-early", ["voice-anew"], (_p, id) => id("voice-kept-undo").click());
   // An app connects.
   const origin = (await view()).mcp.replace(/\/mcp$/, ""); let place = 1;
   // The button itself: it copies the address, and the page says what to do with it.
@@ -206,6 +206,10 @@ try {
   await cli("plugin", "disable", "voice"); await sleep(1_000); const off = await gpt.tell("What needs me today?"); check("the plugin is off: not delivered, and nothing is kept", /NOT delivered/.test(off), off);
   await cli("plugin", "enable", "voice"); await until("the line again", async () => (await view()).line === "connected", 60_000);
   await act({ do: "remove", gone: true }); const end = await view(); check("removed: no line, no address, nobody connected", end.line === "off" && end.mcp === null && !end.connections.length);
+  // Said yes too early: the time to claim it is over, and Cloudflare deleted it. Here it lasts less than a minute.
+  await act({ do: "chat", id: await run("Assistant again") }); cf.stays = 45_000; cf.quiet = false; await act({ do: "make" }); await until("one that won't stay", async () => (await view()).address.state === "keep", 40_000); await act({ do: "kept", yes: true }); await until("it answers", async () => (await view()).address.state === "ready", 40_000);
+  cf.quiet = true; await until("it is gone", async () => (await view()).address.gone, 180_000); await shot("28-gone", ["voice-gone"]); await shot("28b-gone-set-up-anew", ["voice-anew"], (_p, id) => id("voice-gone").click());
+  { const id = i => pages[0].page.getByTestId(i).filter({ visible: true }).first(); await pages[0].page.goto(settings); await id("voice-gone").waitFor({ timeout: 40_000 }); await id("voice-gone").click(); await id("voice-anew-own").click(); await id("voice-own").waitFor({ timeout: 20_000 }); check("gone after a yes: two presses lead to the account they have, without a tick", (await view()).address.state === "none"); }
   console.log("times", await fs.readFile(join(home, "plugin-data", "voice", "times.json"), "utf8").catch(String));
   check("what the files keep has no word that was said", !await exec("grep", ["-rlE", "shop sign|price page|needs me today", join(home, "plugin-data", "voice")]).then(r => r.stdout.trim(), () => ""));
   await fs.writeFile(join(out, "opened.json"), JSON.stringify([...new Set(opened)], null, 1));

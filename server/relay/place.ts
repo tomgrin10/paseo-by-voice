@@ -49,7 +49,7 @@ export class Address {
     // A new address takes a while until it answers. Looked at only while somebody looks here.
     if ((!f.up || f.unproven && f.unproven <= now) && !dead && !this.looking && Date.now() - this.looked > LOOK_MS) this.look(f);
     if (!f.up && !dead && now - f.put > LATE_MS && Date.now() - this.asked > WHY_MS) this.ask(f.host);
-    return { state: !f.up ? "starting" : f.temporary ? "keep" : "ready", until: f.temporary?.until ?? (this.still(f) ? f.unproven! : null), claim: !!f.temporary?.keep || this.still(f), trouble: this.trouble, late: f.up ? null : this.late, gone: dead || !!f.unproven && this.missing !== null && Date.now() - this.missing > (this.o.goneMs ?? GONE_MS), old: isOlder(f.code), runsIn: f.temporary ? null : { name: f.name ?? null } };
+    return { state: !f.up ? "starting" : f.temporary ? "keep" : "ready", until: f.temporary?.until ?? (this.still(f) ? f.unproven! : null), claim: !!f.temporary?.keep || this.still(f), trouble: this.trouble, late: f.up ? null : this.late, gone: dead || this.isGone(f), old: isOlder(f.code), runsIn: f.temporary ? null : { name: f.name ?? null } };
   }
   /** Nobody waits for it: the next look has it. */
   private look(f: File): void {
@@ -80,9 +80,10 @@ export class Address {
     return this.begin(async () => { const stop = this.stopping = new AbortController(), t = await temporaryAccount({ base: this.o.base, signal: stop.signal, now: this.now }); return { token: t.token, account: t.account, own: true, temporary: { until: t.until, keep: { claim: t.claim, token: t.token } } }; });
   }
   private async begin(where: () => Promise<{ token: string; account: string | null; own?: boolean; naming?: Naming | null; temporary?: File["temporary"] }>): Promise<void> {
-    if (this.making && !this.run?.left) return;
+    if (this.stopped || this.making && !this.run?.left) return;
     // What they went back from is thrown away first.
     await this.making;
+    if (this.stopped) return;
     if (await this.read()) throw new Error("There is an address already.");
     if (this.making) return;
     const run = this.run = { left: false };
@@ -101,18 +102,21 @@ export class Address {
     }).finally(() => { this.making = null; this.run = null; });
   }
   async idle(): Promise<void> { await this.making; await this.looking; await this.line; }
-  async stop(): Promise<void> { this.stopping?.abort(); await this.idle(); }
+  private stopped = false;
+  async stop(): Promise<void> { this.stopped = true; this.stopping?.abort(); await this.idle(); }
 
+  /** Never proven since the hour ended, and it doesn't answer. */
+  private isGone(f: File): boolean { return !!f.unproven && this.missing !== null && Date.now() - this.missing > (this.o.goneMs ?? GONE_MS); }
   /** They said that it's theirs, and the hour isn't over: they can go back to the claim page. */
   private still(f: File): boolean { return !!f.again && !!f.unproven && f.unproven > this.now(); }
   /** Only for the person's own page, and only by their press: whoever opens it can take the relay. */
   async claimLink(): Promise<string | null> { const f = await this.read(); return !f ? null : f.temporary?.keep && f.temporary.until > this.now() ? f.temporary.keep.claim : this.still(f) ? f.again! : null; }
-  /** Yes: Cloudflare shows it in their account. No: it is thrown away. That is the way back at every step until it is ready, and after a yes while the hour lasts. */
+  /** Yes: Cloudflare shows it in their account. No: it is thrown away. That is the way back at every step until it is ready, and after a yes while the hour lasts, or when it turned out to be gone. */
   async claimed(yes: boolean): Promise<void> {
     const f = await this.read();
     if (!f) { if (!yes && this.making) { this.run!.left = true; this.stopping?.abort(); } return; }
     // In an account of theirs it stays until they delete it there: the token wasn't kept. The page says so before.
-    if (!f.temporary) { if (!yes && (!f.up || this.still(f))) await this.remove(null); return; }
+    if (!f.temporary) { if (!yes && (!f.up || this.still(f) || this.isGone(f))) await this.remove(null); return; }
     if (yes && f.temporary.until > this.now()) { this.began++; this.looked = 0; this.missing = null; await this.change(({ temporary, ...rest }) => temporary ? { ...rest, up: false, put: this.now(), unproven: temporary.until, ...(temporary.keep ? { again: temporary.keep.claim } : {}) } : rest); return; }
     if (f.temporary.keep) await takeDown({ token: f.temporary.keep.token, account: f.account, script: f.script, own: true, base: this.o.base }).catch(() => undefined);
     await this.remove(null);
