@@ -38,6 +38,7 @@ export const FACTS = {
   broken: "Paseo didn't answer on the person's computer, so nothing is known right now. Tell the person.",
   nobody: "No agent is called that. Ask the person which one they mean.",
   assistant: "That is the one the person talks with. Use hear_from_paseo for its answer, and tell_paseo to say something to it.",
+  itself: "The Assistant itself waits for an OK, which can only be given in Paseo.",
   asleep: "What it said last can't be read right now.",
 } as const;
 
@@ -91,9 +92,9 @@ export class Facts {
   async goingOn(): Promise<{ text: string; error?: true }> {
     let all: All, day: string | null;
     try { [all, day] = await Promise.all([this.all(), this.day()]); } catch (e) { this.o.log?.(`Paseo couldn't be read: ${(e as Error).name}`); return { text: FACTS.broken, error: true }; }
-    const may = all.agents.filter(a => this.may(a)), waits = may.filter(needs), on = may.filter(runs), rest = may.length - waits.length - on.length; if (this.o.leftOut().length) day = null;
-    const list = (what: string, of: Known[], max: number) => of.length ? [`${what} (${of.length}):`, ...of.slice(0, max).map(a => `- ${called(a)}${a.asks && !a.line ? ": waits for an OK in Paseo" : line(a.line)}`), ...(of.length > max ? [`- and ${of.length - max} more`] : [])] : [`${what}: nobody.`];
-    return { text: [FACTS.tell, FACTS.marked, ...(all.from === "paseo" ? [FACTS.paseo] : []), "", ...list("Waits for the person", waits, NEEDS), ...list("Running", on, RUNS), ...(rest ? [`Not running: ${rest}.`] : []), ...(day ? [day] : [])].join("\n") };
+    const may = all.agents.filter(a => this.may(a)), waits = may.filter(needs), on = may.filter(runs), rest = may.length - waits.length - on.length; const itself = all.agents.some(a => a.id !== null && a.id === this.o.chosen() && a.asks); if (this.o.leftOut().length) day = null;
+    const list = (what: string, of: Known[], max: number, none = "nobody") => of.length ? [`${what} (${of.length}):`, ...of.slice(0, max).map(a => `- ${called(a)}${a.asks && !a.line ? ": waits for an OK in Paseo" : line(a.line)}`), ...(of.length > max ? [`- and ${of.length - max} more`] : [])] : [`${what}: ${none}.`];
+    return { text: [FACTS.tell, FACTS.marked, ...(all.from === "paseo" ? [FACTS.paseo] : []), "", ...(itself ? [FACTS.itself] : []), ...list("Waits for the person", waits, NEEDS, itself ? "nobody else" : "nobody"), ...list("Running", on, RUNS), ...(rest ? [`Not running: ${rest}.`] : []), ...(day ? [day] : [])].join("\n") };
   }
 
   async howIs(who: string): Promise<{ text: string; error?: true }> {
@@ -102,7 +103,7 @@ export class Facts {
     const asked = words(who); if (!asked.length) return { text: FACTS.nobody };
     if (asked.length === 1 && asked[0] === "assistant") return { text: FACTS.assistant };
     // Agents name themselves. So a name that fits exactly doesn't beat another that fits too: the person says which.
-    const may = all.agents.filter(a => this.may(a)), fits = may.filter(a => { const its = words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`); return asked.every(w => its.some(i => i.startsWith(w))); });
+    const may = all.agents.filter(a => this.may(a)), fits = may.filter(a => { const its = words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`); return asked.every(w => its.some(i => /^\d+$/.test(w) ? i === w : i.startsWith(w))); });
     if (fits.length > 1) return { text: [`${fits.length} agents fit that name. Ask the person which one they mean. ${FACTS.marked}`, ...fits.slice(0, NAMED).map(a => `- ${called(a)} ${state(a)}`), ...(fits.length > NAMED ? [`- and ${fits.length - NAMED} more`] : [])].join("\n") };
     if (!fits.length) {
       const like = may.map(a => ({ a, n: words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`).filter(i => asked.some(w => near(w, i))).length })).filter(x => x.n).sort((x, y) => y.n - x.n).slice(0, 3);

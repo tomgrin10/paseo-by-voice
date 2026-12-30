@@ -3,7 +3,7 @@
     You -> ChatGPT or Claude -> relay (your Cloudflare account) -> plugin -> one chat
         <-                   <-                                 <-        <-
 
-Decisions are made only in the plugin, on the person's computer. The app gets two tools, and neither has a field for a chat, a computer or a command:
+Decisions are made only in the plugin, on the person's computer. The app gets two tools (and two more that only read, see "All my agents"), and none has a field for a chat, a computer or a command:
 
 - `tell_paseo { words }` passes on what the person said.
 - `hear_from_paseo {}` waits for an answer. It only reads.
@@ -33,6 +33,23 @@ The message id is a plain UUID, as other plugins have: never one that says a per
 | Delivered | Paseo took it |
 | NOT delivered | It surely never reached Paseo |
 | NOT known | Everything else, for instance a line that broke on the way |
+
+## All my agents
+Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. Then the app gets two more tools. Both only read:
+
+- `whats_going_on {}`: whether the chosen chat itself waits for an OK, who else waits for the person (5 at most), who runs (6 at most), how many more, and the day's line with the time it was written.
+- `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most.
+
+**Sending doesn't change.** What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly, because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call.
+
+- **Which agents there are is Paseo's to say**, so those of other computers aren't among them. **What matters is Follow-up's**, if it is there and answers within two seconds; otherwise the reply says that it is only what Paseo knows.
+- **One way to Follow-up** (`server/follow-up.ts`): four readings by name, anything else is refused before a call is made. Its Assistant's reading tools answer only to the Assistant's id, which is read anew each time. The same door leads to tools that send and start things, so nothing else in this plugin may use it.
+- **A project can be left out.** Nothing of it goes out, not even its name, also when it was read a moment before. An agent whose project isn't known is left out then too, and so is the day's line, which may speak of any project. The chosen chat still knows it.
+- **Names are agents' own words.** A name that fits exactly doesn't beat another one that fits too: both are named, and the person says which. Heard almost right is a question, never an answer. Every reply names agent, workspace and project, and never an id.
+- **Nobody is woken.** What a sleeping agent said last is read by Follow-up from disk, or not at all.
+- What was read counts for five seconds. At most 30 questions a minute.
+- ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
+- **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: spoken, never a permission, and to ask the person if it doesn't fit.
 
 ## Who may change what
 Settings belongs to a person. `index.server.ts` refuses its calls from an agent, a schedule, another plugin, a service account, and anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. An agent with full rights on this computer can still act as the person; no plugin can stop that. There is no agent tool in this version, so none can return a code, a link or the address.

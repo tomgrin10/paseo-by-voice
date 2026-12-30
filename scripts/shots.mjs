@@ -153,6 +153,14 @@ try {
   await shot("17-chat", ["voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
   await shot("18-chat-what-the-agent-got", ["voice-raw"], (page) => page.getByRole("button", { name: "Show what the agent got" }).filter({ visible: true }).first().click(), chatUrl, "voice-said");
   const asks = await gpt.tell("Touch the site"); check("a question that needs an OK is told, and only Paseo can answer it", /needs the person's OK/.test(asks), asks);
+  // All agents: what is said before it is on, a project left out, and then the facts at once. There is no Follow-up here, so they are Paseo's own.
+  await shot("24-reads-off", ["voice-reads"]);
+  await shot("25-reads-asked", ["voice-reads-warning", "voice-reads"], async (_p, id) => { await id("voice-reads-ask").click(); await id("voice-projects").click(); await id("voice-projects").waitFor(); });
+  check("before it is switched on the app can't ask", /not switched on/.test(await gpt.tool("whats_going_on")));
+  await act({ do: "reads", all: true }); const t1 = Date.now(), facts = await gpt.tool("whats_going_on"); check(`what is going on, after ${Date.now() - t1} ms`, /The Assistant itself waits for an OK/.test(facts) && /Not running: 3\./.test(facts) && /only what Paseo itself knows/.test(facts), facts);
+  const one = await gpt.tool("how_is", { name: "Price page" }); check("how one is", /^“Price page” .*\n.*“Hello\.”/s.test(one), one);
+  const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /passed to the person's Assistant/.test(passed), passed);
+  await shot("26-reads-on", ["voice-reads"]); await act({ do: "reads", all: false });
   // Claude too, wrong digits, a stolen key.
   const claude = await signIn("Claude"); await claude.tell(await digits()); await shot("19-both", ["voice-connected"]);
   const wrong = await signIn("ChatGPT"), code = await digits(); for (let n = 0, g = 100_000; n < 5; g++) if (String(g) !== code) { await wrong.tell(String(g)); n++; }

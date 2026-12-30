@@ -32,6 +32,12 @@ test("a refusal, a missing Follow-up and a slow one are all \"no answer\"", asyn
   assert.equal(await followUp(pluginCaller(() => new Promise(() => undefined)), 20)("day"), null);
 });
 
+test("the Assistant's own open OK is said, and nobody is told that nobody waits", async () => {
+  const { facts, x, pass } = setup(); x.agents[0]!.asks = true; const both = (await facts.goingOn()).text;
+  assert.match(both, /\nThe Assistant itself waits for an OK, which can only be given in Paseo\.\nWaits for the person \(1\):/);
+  x.rows = null; pass(6_000); assert.match((await facts.goingOn()).text, /The Assistant itself waits.*\nWaits for the person: nobody else\./);
+  x.agents[0]!.asks = false; pass(6_000); const none = (await facts.goingOn()).text; assert.match(none, /Waits for the person: nobody\./); assert.doesNotMatch(none, /The Assistant itself/);
+});
 test("what is going on: who waits first, then who runs, with agent, workspace and project, and no id", async () => {
   const { facts, x } = setup(); x.day = { message: { headline: "2 questions from Dana", createdAt: "2026-03-02T06:10:00Z" }, timeZone: "Europe/Berlin" };
   const { text, error } = await facts.goingOn();
@@ -91,4 +97,7 @@ test("names and lines can't leave their quotes or bring links, ids and code", as
 });
 test("what was read counts for five seconds, and two questions at once read once", async () => {
   const { facts, x, pass } = setup(); await Promise.all([facts.goingOn(), facts.goingOn()]); pass(4_000); await facts.howIs("Zebra"); assert.equal(x.listed, 1); pass(1_001); await facts.goingOn(); assert.equal(x.listed, 2);
+});
+test("a number has to fit as a whole", async () => {
+  const { facts, x } = setup(); x.agents.push(x.agent("a6", "Banner 6"), x.agent("a7", "Banner 62")); assert.match((await facts.howIs("Banner 6")).text, /^“Banner 6” is not running/); assert.match((await facts.howIs("Banner")).text, /^2 agents fit/);
 });
