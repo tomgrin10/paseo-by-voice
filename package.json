@@ -1,23 +1,33 @@
 {
   "name": "paseo-by-voice",
   "version": "0.1.0-beta.4",
-  "private": true,
   "description": "Talk with one of your Paseo agents in the ChatGPT or Claude app.",
   "type": "module",
   "license": "MIT",
   "author": "Tom Gringauz",
-  "files": ["paseo-plugin.json", "assets/", "index.client.tsx", "index.server.ts", "client/", "server/", "shared/", "LICENSE", "README.md"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tomgrin10/paseo-by-voice.git"
+  },
+  "homepage": "https://github.com/tomgrin10/paseo-by-voice#readme",
+  "bugs": "https://github.com/tomgrin10/paseo-by-voice/issues",
+  "keywords": ["paseo", "paseo-plugin", "voice", "chatgpt", "claude"],
+  "files": ["paseo-plugin.json", "OVERVIEW.md", "assets/", "index.client.tsx", "index.server.ts", "client/", "server/", "shared/", "LICENSE", "README.md"],
   "scripts": {
     "relay": "node scripts/relay-modules.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 --experimental-strip-types tests/*.test.ts",
     "verify": "npm run typecheck && npm test"
   },
+  "allowScripts": {
+    "workerd": false
+  },
   "devDependencies": {
     "@getpaseo/plugin": "0.23.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",
+    "paseo-plugin-kit": "github:tomgrin10/paseo-plugin-kit#v0.5.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "typescript": "^5.9.3",
