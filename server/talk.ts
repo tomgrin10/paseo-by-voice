@@ -10,7 +10,8 @@ import type { App } from "../shared/wire.ts";
  * The conversation with the one chat (docs/design.md, "Saying and hearing").
  *
  * - **One chat.** Which one is read from Settings at that moment. No caller can name another.
- * - **An answer belongs to the connection that asked**, and goes out only if everything asked in that turn came from there.
+ * - **An answer belongs to the connection that asked**, and goes out only if everything asked in that turn came from there. While
+ *   the app may read all agents, it goes out all the same, and says that something else was asked too: the Assistant hears others often.
  * - **The truth.** "Delivered" only once Paseo took it, "NOT delivered" only when it surely didn't, and else that nobody knows.
  * - **Nothing said is on disk:** only ids, times and how a turn ended.
  */
@@ -35,7 +36,7 @@ const TIMES = 100;
 export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true };
 
-export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 3_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000;
+export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 8_000, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000;
 /** So often `hear_from_paseo` is asked for by us for one thing said: about four minutes. */
 const ASKS = 6;
 const ONCE = ", to tell the person once, in a few words of your own. Keep every question, and everything that wasn't done";
@@ -54,6 +55,7 @@ export const SAYS = {
   later: "Still working on it, and this takes longer. Don't ask again by yourself. Tell the person that Paseo is still working, that the answer comes first the next time they ask Paseo something, and that it is also in Paseo.",
   same: "Nothing new. Don't say the last answer again, unless it never reached you or the person asks for it. Here it is:",
   nothing: "Nothing is waiting. Whatever Paseo had to say was said already.",
+  mixed: " Something else was asked in the same go, so a part of it may be about that.",
   asks: "It needs the person's OK before it goes on. That can only be given in Paseo, not by voice. Tell the person.",
   held: "The same words are being worked on already, so they were not sent a second time.",
   arrived: "These words had already arrived, so they were not sent a second time. If the person wants it done again, they can say it once more.",
@@ -216,10 +218,11 @@ export class Talk {
     if (s.over !== "completed") return ENDS[s.over ?? "lost"];
     if (!t) return ENDS.lost;
     // Somebody else's question in the same turn: the answer may be about that.
-    if (!t.prompts.every(p => p !== null && this.said.some(x => x.id === p && x.connection === s.connection))) return ENDS.mixed;
+    const mixed = !t.prompts.every(p => p !== null && this.said.some(x => x.id === p && x.connection === s.connection));
+    if (mixed && !this.o.quick?.()) return ENDS.mixed;
     const h = heard(t.answer ?? "");
     if (!h.text) return ENDS.silent;
-    return `${quote(h.text)}${h.cut ? " This is only the beginning of the answer. Say at the end that it goes on in Paseo." : h.more ? " Links, code or a table were left out. Only if the person asks for them, tell them that Paseo shows them." : ""}`;
+    return `${quote(h.text)}${mixed ? SAYS.mixed : ""}${h.cut ? " This is only the beginning of the answer. Say at the end that it goes on in Paseo." : h.more ? " Links, code or a table were left out. Only if the person asks for them, tell them that Paseo shows them." : ""}`;
   }
 
   /** The answer of a call was passed on, or nobody knows. */

@@ -47,7 +47,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
     <SettingsSection title="What you can do by voice"><Card kit={kit}>
       <Text style={kit.t.body}>Ask, look things up, and start work that can be undone.</Text>
       <Text style={kit.t.meta}>Your agent is told that your words were spoken and may be misheard, and to keep whatever others would see or can't be undone for your press in Paseo.</Text>
-      <Text style={kit.t.meta}>A spoken “stop” stops an agent right away. Some work then has to start over from the beginning.</Text>
+      <Text style={kit.t.meta}>If you say that an agent should stop, the Assistant stops it. Some work then has to start over from the beginning.</Text>
       <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
       <Text style={kit.t.meta}>This is new: it was set up once with the real ChatGPT and Cloudflare, and never with the real Claude. Whether an agent holds back was tried only with Claude Opus 5.6.</Text>
     </Card></SettingsSection>

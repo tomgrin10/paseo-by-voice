@@ -10,7 +10,7 @@ import { heard, sameWords } from "./words.ts";
  * - **Names and lines are somebody else's words**: cleaned, short, in quotes, and never an instruction.
  */
 export type Agent = { id: string; title: string; workspace: string | null; status: string; /** It waits for an OK in Paseo. */ asks: boolean; project: { id: string; name: string } | null };
-export type Paseo = { agents(): Promise<Agent[]>; /** Only of an agent that is loaded: nothing is woken for this. */ last(id: string): Promise<string | null> };
+export type Paseo = { agents(): Promise<Agent[]>; /** Also of a sleeping one: Paseo reads what it keeps, and nothing is started for this. */ last(id: string): Promise<string | null> };
 type Row = { workspaceId?: unknown; title?: unknown; project?: unknown; group?: unknown; agentId?: unknown; ask?: unknown; activity?: unknown; /** Only on what another computer told. */ asOf?: unknown };
 type Known = { /** Null: nobody works on it any more, and it still waits for the person. */ id: string | null; title: string; workspace: string | null; project: Agent["project"]; status: string; asks: boolean; group: string | null; line: string | null };
 type All = { at: number; from: "follow-up" | "paseo"; agents: Known[] };
@@ -49,9 +49,9 @@ export class Facts {
   /** Looked at when something goes out, not only when it was read. */
   private may(a: Known): boolean { const out = this.o.leftOut(); return a.id !== this.o.chosen() && (!out.length || !!a.project && !out.includes(a.project.id)); }
   /** Null once the time is up. */
-  private within<T>(p: Promise<T>): Promise<T | null> {
+  private within<T>(p: Promise<T>, times = 1): Promise<T | null> {
     let t: ReturnType<typeof setTimeout>;
-    return Promise.race([p.catch(e => { this.o.log?.(`Follow-up couldn't be read: ${(e as Error).name}`); return null; }), new Promise<null>(r => { t = setTimeout(() => r(null), this.o.limitMs ?? LIMIT_MS); t.unref?.(); })]).finally(() => clearTimeout(t));
+    return Promise.race([p.catch(e => { this.o.log?.(`something couldn't be read: ${(e as Error).name}`); return null; }), new Promise<null>(r => { t = setTimeout(() => r(null), (this.o.limitMs ?? LIMIT_MS) * times); t.unref?.(); })]).finally(() => clearTimeout(t));
   }
   private async list(): Promise<Agent[]> {
     let t: ReturnType<typeof setTimeout>;
@@ -115,9 +115,10 @@ export class Facts {
       const like = may.map(a => ({ a, n: words(`${a.title} ${a.workspace ?? ""} ${a.project?.name ?? ""}`).filter(i => asked.some(w => near(w, i))).length })).filter(x => x.n).sort((x, y) => y.n - x.n).slice(0, 3);
       return { text: like.length ? [`No agent is called that. Ask the person whether they mean one of these. ${FACTS.marked}`, ...like.map(({ a }) => `- ${called(a)}`)].join("\n") : FACTS.nobody };
     }
-    const a = fits[0]!, d = !a.id ? null : await this.within(this.o.ask("agent_digest", { agentId: a.id, steps: 10 })) as { steps?: unknown; openAsks?: unknown } | null;
+    // Both at once: Follow-up doesn't know every agent, and of one that sleeps mostly only Paseo has the words.
+    const a = fits[0]!, own = a.id ? this.within(this.o.paseo.last(a.id), 2) : null, d = !a.id ? null : await this.within(this.o.ask("agent_digest", { agentId: a.id, steps: 10 })) as { steps?: unknown; openAsks?: unknown } | null;
     const steps = Array.isArray(d?.steps) ? d.steps as { kind?: unknown; text?: unknown }[] : null, asks = Array.isArray(d?.openAsks) ? d.openAsks.flatMap(x => text(x) ?? []) : [];
-    const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. */ last = digest ? digest : !a.id || a.status === "closed" ? null : await this.within(this.o.paseo.last(a.id));
+    const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. */ last = digest || await own;
     // While that was read, the person may have left its project out.
     if (!this.may(a)) return { text: FACTS.nobody };
     return { text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${short(last, LAST)}”` : FACTS.asleep].join("\n") };

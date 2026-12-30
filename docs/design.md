@@ -46,12 +46,21 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **One way to Follow-up** (`server/follow-up.ts`): four readings by name, anything else is refused before a call is made. Its Assistant's reading tools answer only to the Assistant's id, which is read anew each time. The same door leads to tools that send and start things, so nothing else in this plugin may use it.
 - **A project can be left out.** Nothing of it goes out, not even its name, also when it was read a moment before. An agent whose project isn't known is left out then too, and so is the day's line, which may speak of any project. The chosen chat still knows it.
 - **Names are agents' own words.** A name that fits exactly doesn't beat another one that fits too: both are named, and the person says which. Heard almost right is a question, never an answer. Every reply names agent, workspace and project, and never an id.
-- **Nobody is woken.** What a sleeping agent said last is read by Follow-up from disk, or not at all.
+- **Nobody is woken.** What a sleeping agent said last is read from what Paseo keeps, and nothing is started for it. A chat that Paseo keeps nothing of yet, from before 0.23, is loaded once by Paseo for that.
 - What was read counts for five seconds. At most 30 questions a minute.
 - **Nothing said is waited for**, so up to ten things may be worked on at once instead of three. The same words count as sent twice by the app only while it may not know that they arrived: until it goes on, looks something up, or three minutes have passed. After that they are meant again.
+- **The answer is told, also when something else was asked in the same go.** The Assistant hears from agents and from Slack all the time, so else its answer would often stay in Paseo. The reply says that a part may be about something else. It can speak of a project that is left out, as Settings says. With one chat only (the switch off) such an answer stays in Paseo, as before.
+- When the person asks for the answer, it is waited for up to eight seconds.
 - **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.
 - ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
 - **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: spoken, never a permission, and to ask the person if it doesn't fit.
 
 ## Who may change what
 Settings belongs to a person. `index.server.ts` refuses its calls from an agent, a schedule, another plugin, a service account, and anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. An agent with full rights on this computer can still act as the person; no plugin can stop that. There is no agent tool in this version, so none can return a code, a link or the address.
+
+## For later: Paseo's own server, with our address
+Paseo 0.23 has its own way for ChatGPT: an MCP server of the daemon, and a plugin may give it a fixed address (compared on 30 December 2026). Then this plugin would be only that address and Follow-up's answers, without a relay protocol, a sign-in and tools of its own. Not now, for two reasons:
+- None of its tools says that it only reads, so ChatGPT would probably ask on the screen before each call, also while somebody drives.
+- It can't be limited to one chat or project, and what it sends arrives as if the person had typed it. The level that may send may also approve requests and switch an agent to work without asking.
+
+Worth another look once Paseo has those marks, and a limit for each chat or project.

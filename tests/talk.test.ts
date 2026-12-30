@@ -85,6 +85,10 @@ test("an answer in a turn that somebody else asked in stays in Paseo", async t =
   const r = await s.hear();
   assert.match(r, /only in Paseo/); assert.doesNotMatch(r, /secret/);
 });
+test("while the app may read all agents, an answer is told though something else was asked in the same go, and that is said", async t => {
+  const s = await setup(t, { quick: () => true }); assert.equal(await s.tell("What needs me today?"), SAYS.passed); await s.answers("The tax form waits for your signature.", [s.x.sent[0]!.id, null]);
+  const r = await s.hear(); assert.match(r, /tax form waits.*Something else was asked in the same go/); assert.doesNotMatch(r, /only in Paseo/);
+});
 test("the same words again run once while the first call is open or its end is unknown, and else twice", async t => {
   const s = await setup(t, { holdMs: 300 }), first = s.tell("Start the report"), second = s.tell("start the report!");
   assert.match(await second, /^The same words are being worked on already/); await first;
