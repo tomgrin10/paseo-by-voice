@@ -195,12 +195,19 @@ test("workers.dev is read back: switched off once is switched on again, and off 
   cf.off = 9; await a.make(TOKEN, null); await a.idle(); const v = await a.view(); assert.equal(v.state, "none"); assert.match(`${v.trouble!.problem} ${v.trouble!.fix}`, /workers\.dev.*company/); assert.equal(cf.script, null);
 });
 test("why it doesn't answer: a sign-in page or a no in front of the program has its own words, at once", async () => {
-  const at = (status: number, body = "", to: string | null = null) => whyNot("https://x.example/", async () => ({ status, headers: { get: n => n === "location" ? to : null }, text: async () => body }));
-  for (const w of [await at(302, "", "https://acme-example.cloudflareaccess.com/cdn-cgi/access/login/x"), await at(403, "Forbidden"), await at(401, "x")]) { assert.equal(w.sure, true); assert.match(w.problem, /sign-in page|lets nobody through/); assert.match(w.fix, /Protect all Workers/); assert.match(w.fix, /by itself/); }
-  for (const w of [await at(403, "error code: 1010"), await at(404, "<html>nothing here</html>"), await at(302, "", "https://x.example/other")]) { assert.ok(!w.sure); assert.match(w.fix, /Domains & Routes/); assert.doesNotMatch(w.fix, /Protect/); }
+  const at = (status: number, body = "", to: string | null = null) => whyNot("https://x.example/", async () => ({ status, headers: { get: n => n === "location" ? to : n === "cf-ray" ? ray : null }, text: async () => body })); let ray: string | null = "0123456789abcdef-XXX";
+  for (const w of [await at(302, "", "https://acme-example.cloudflareaccess.com/cdn-cgi/access/login/x"), await at(403, "Forbidden"), await at(401, "x")]) { assert.equal(w.sure, true); assert.match(w.problem, /sign-in page|lets nobody through/); assert.match(w.fix, /then Access, and make it public/); assert.match(w.fix, /by itself/); }
+  // A proxy's own page: nothing is to be loosened at Cloudflare for that.
+  ray = null; for (const w of [await at(403, "Blocked: new domains"), await at(401, "x")]) { assert.equal(w.sure, true); assert.match(w.problem, /your network/); assert.doesNotMatch(w.fix, /Cloudflare|public/); } ray = "0123456789abcdef-XXX";
+  for (const w of [await at(403, "error code: 1010"), await at(404, "<html>nothing here</html>"), await at(302, "", "https://x.example/other")]) { assert.ok(!w.sure); assert.match(w.fix, /Domains & Routes/); assert.doesNotMatch(w.fix, /public/); }
   const off = await at(404); assert.match(off.problem, /can't stay connected/); assert.ok(!off.sure); assert.equal((await at(429)).sure, true);
   const no = async (code: string) => whyNot("https://x.example/", async () => { throw Object.assign(new Error("x"), { cause: { code } }); }); assert.equal((await no("ENOTFOUND")).missing, true); assert.equal((await no("ENOTFOUND")).sure, true); assert.ok(!(await no("ERR_TLS_X")).sure); assert.ok(!(await no("ECONNRESET")).missing);
 });
 test("a reason from before the claim isn't told after it", async t => {
   const { a, s, state } = await setup(t); await a.makeQuick(); await a.idle(); await state("keep"); (a as any).late = { problem: "old", fix: "old", sure: true }; s.there = () => "http://127.0.0.1:9/"; await a.claimed(true); const v = await a.view(); assert.deepEqual([v.state, v.late], ["starting", null]);
+});
+test("a look that begins while the old address is being removed proves nothing about the next one", async t => {
+  const { a: real, cf } = await setup(t), a = real as any; cf.sub = "acme-example"; await a.make(TOKEN, null); await a.idle(); const f = await a.read(), isMine = a.isMine.bind(a); let done = (_: boolean) => {}; a.isMine = () => new Promise<boolean>(r => { done = r; });
+  const one = a.one.bind(a); a.one = (fn: () => Promise<unknown>) => { a.one = one; a.look(f); return one(fn); };
+  await a.remove(null); await a.make(TOKEN, null); await a.making; assert.notEqual((await a.read()).host, f.host); done(true); await a.looking; assert.equal((await a.read()).up, false); a.isMine = isMine;
 });

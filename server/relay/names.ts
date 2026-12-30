@@ -58,14 +58,14 @@ export async function byHttps(host: string, get: Get = fetch as unknown as Get):
   } catch { return "unknown"; }
 }
 
-/** When it is not known from the servers themselves: HTTPS after a minute, and after three it is simply tried. */
-export const HTTPS_MS = 60_000, ANYWAY_MS = 3 * 60_000;
+/** When it is not known from the servers themselves: HTTPS after a minute, and after three it is simply tried. A no is believed longer, but not for good: something in the network could have said it in their name. */
+export const HTTPS_MS = 60_000, ANYWAY_MS = 3 * 60_000, NO_HTTPS_MS = 4 * 60_000, NO_ANYWAY_MS = 30 * 60_000;
 export type Ask = { theirs(host: string): Promise<Found>; https(host: string): Promise<Found> };
 export const REAL: Ask = { theirs: host => atTheirs(host), https: host => byHttps(host) };
 /** `since`: how long the address is there. "try": nobody could say it, and it has been long enough. */
 export async function find(host: string, since: number, by: Ask = REAL): Promise<Found | "try"> {
   const own = await by.theirs(host);
-  if (own !== "unknown" || since < HTTPS_MS) return own;
+  if (own === "yes" || since < (own === "no" ? NO_HTTPS_MS : HTTPS_MS)) return own;
   if (await by.https(host) === "yes") return "yes";
-  return since < ANYWAY_MS ? "unknown" : "try";
+  return since < (own === "no" ? NO_ANYWAY_MS : ANYWAY_MS) ? own : "try";
 }

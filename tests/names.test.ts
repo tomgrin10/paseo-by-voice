@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { ANYWAY_MS, atTheirs, byHttps, find, HTTPS_MS, type Found } from "../server/relay/names.ts";
+import { ANYWAY_MS, atTheirs, byHttps, find, HTTPS_MS, NO_ANYWAY_MS, NO_HTTPS_MS, type Found } from "../server/relay/names.ts";
 import { nameServer } from "./support/name-server.ts";
 
 const HOST = "voice-example.acme-example.workers.dev", MS = 200;
@@ -20,11 +20,13 @@ test("what a server on the way remembers, refuses or makes up doesn't count", as
 });
 test("one lost packet changes nothing", async t => { const all = await servers(t, [has, { mute: 1 }]); assert.equal(await atTheirs(HOST, async () => all, MS), "yes"); assert.equal(all[0]!.asked.length, 2); });
 
-test("by HTTPS only after a minute, its no isn't for good, and it is never asked where the servers themselves answer", async () => {
+test("by HTTPS only after a minute, no no is for good, and it isn't asked where the servers themselves say yes", async () => {
   let own: Found = "unknown", https: Found = "no", asked = 0; const by = { theirs: async () => own, https: async () => { asked++; return https; } }, at = (since: number) => find(HOST, since, by);
   assert.equal(await at(0), "unknown"); assert.equal(await at(HTTPS_MS - 1), "unknown"); assert.equal(asked, 0, "it would remember the no");
   assert.equal(await at(HTTPS_MS), "unknown"); assert.equal(asked, 1); assert.equal(await at(ANYWAY_MS), "try", "nobody said that it is there");
-  https = "yes"; assert.equal(await at(HTTPS_MS), "yes"); own = "no"; asked = 0; assert.equal(await at(ANYWAY_MS * 9), "no"); own = "yes"; assert.equal(await at(0), "yes"); assert.equal(asked, 0);
+  https = "yes"; assert.equal(await at(HTTPS_MS), "yes"); own = "no"; asked = 0; assert.equal(await at(NO_HTTPS_MS - 1), "no"); assert.equal(asked, 0);
+  // Something in the network can say no in their name.
+  assert.equal(await at(NO_HTTPS_MS), "yes"); https = "no"; assert.equal(await at(NO_ANYWAY_MS - 1), "no"); assert.equal(await at(NO_ANYWAY_MS), "try"); asked = 0; own = "yes"; assert.equal(await at(0), "yes"); assert.equal(asked, 0);
 });
 test("the answer by HTTPS", async () => {
   const say = (body: unknown, ok = true) => byHttps(HOST, async url => { assert.ok(url.startsWith(`https://cloudflare-dns.com/dns-query?name=${HOST}&type=A`)); return { ok, json: async () => body }; });

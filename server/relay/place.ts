@@ -79,7 +79,7 @@ export class Address {
     const is = await find(f.host, this.now() - f.put, this.asks()!);
     if (at !== this.began) return;
     this.seen = is === "yes" || is === "try" ? this.seen + 1 : 0;
-    if (this.seen > 1) await this.change(f => at === this.began ? { ...f, found: is === "yes" || "maybe" } : f);
+    if (this.seen > 1) await this.change(now => at === this.began && now.host === f.host ? { ...now, found: is === "yes" || "maybe" } : now);
   }
   /** Nobody waits for it: the next look has it. */
   private look(f: File): void {
@@ -88,7 +88,7 @@ export class Address {
     const line = this.o.line?.();
     this.looking = (line ? Promise.resolve(this.byLine(line, f.unproven ?? 0)) : this.isMine(f)).then(async yes => {
       if (at !== this.began || yes === null) return;
-      if (yes) { const was = f.up; this.missing = null; await this.change(f => { if (at !== this.began) return f; const { unproven, again, ...rest } = f; return { ...rest, up: true, ...(unproven && unproven > this.now() ? { unproven, ...(again ? { again } : {}) } : {}) }; }); if (!was && at === this.began) this.o.onUp?.(); }
+      if (yes) { const was = f.up; this.missing = null; await this.change(now => { if (at !== this.began || now.host !== f.host) return now; const { unproven, again, ...rest } = now; return { ...rest, up: true, ...(unproven && unproven > this.now() ? { unproven, ...(again ? { again } : {}) } : {}) }; }); if (!was && at === this.began) this.o.onUp?.(); }
       else { this.missing ??= Date.now(); if (!f.up && Date.now() - this.asked > WHY_MS) this.ask(f.host); }
     }).catch(() => undefined).finally(() => { this.looking = null; this.arm(); });
   }
@@ -157,7 +157,8 @@ export class Address {
     const f = await this.read();
     if (f && token) await takeDown({ token, account: f.account, script: f.script, base: this.o.base });
     this.began++;
-    await this.one(async () => { await rm(this.path, { force: true }); this.file = null; });
+    // Once more when it is gone: a look could have begun in between.
+    await this.one(async () => { await rm(this.path, { force: true }); this.file = null; this.began++; });
     clearTimeout(this.timer); this.missing = null; this.trouble = null; this.late = null; this.looked = this.asked = this.seen = 0;
   }
   /** Cloudflare's page of this relay, for looking and for deleting it. */
