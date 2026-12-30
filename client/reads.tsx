@@ -27,7 +27,7 @@ export function Reads({ kit, v, doing, act }: Props) {
     </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing. Then it can answer that itself, without waiting for a chat.", btn("reads-ask", "All my agents", () => setAsked(true)))
       : <>
         <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
-        <Text style={t.body}>{`It can only read. What you say goes to ${chat}, also when it is meant for another agent.`}</Text>
+        <Text style={t.body}>{`It can only read. What you say goes to ${chat}, also when it is meant for another agent. It can also hear the answer to something you typed there at the same time.`}</Text>
         {fold}
         <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>
       </>}

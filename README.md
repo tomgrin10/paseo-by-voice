@@ -21,7 +21,7 @@ Before you drive, open a conversation and ask Paseo something once. The app asks
 ## Let it read about all your agents
 In Settings you can let the app look up what all your agents are doing. Then "What are my agents doing?" is answered from the facts, without waiting for a chat. It is off until you switch it on.
 
-- **What goes out:** what your agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. You can leave projects out. The chat you picked still knows those and may speak of them.
+- **What goes out:** what your agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. You can leave projects out. The chat you picked still knows those and may speak of them. The app can also hear the answer to something you typed in that chat at the same time.
 - **It can only read.** What you say to an agent goes to the chat you picked, which passes it on. You hear at once that it was passed on, and ask for the answer when you want it.
 - With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) installed it also knows what needs you first. Without it you hear who runs and who waits.
 - If ChatGPT says that it can't look this up, its owner or an admin has to press Refresh for Paseo there once.
