@@ -14,22 +14,27 @@ export const REFRESH = "https://help.openai.com/en/articles/12584461-developer-m
 const FEW = 8;
 /** Whether the app reads about all agents itself. What that sends out is said before it is on, and projects can be left out before too. */
 export function Reads({ kit, v, doing, act }: Props) {
-  const { theme, compact, t } = kit, { all, out } = v.reads, [asked, setAsked] = useState(false), [open, setOpen] = useState(false), chat = v.chat?.title ?? "the chat you choose";
+  const { theme, compact, t } = kit, { all, out } = v.reads, { on: records, by } = v.answers, [asked, setAsked] = useState(false), [open, setOpen] = useState(false), chat = v.chat?.title ?? "the chat you choose";
   const btn = (id: string, title: string, onPress: () => void, kind?: "primary" | "ghost", icon?: string) => <Button theme={theme} compact={compact} title={title} kind={kind} icon={icon} onPress={onPress} {...pressed(doing, id)} testID={`voice-${id}`} />;
   const line = (label: string, meta: string, button: React.ReactNode) => <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}><View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{label}</Text><Text style={t.meta}>{meta}</Text></View>{button}</View>;
   const fold = <><View style={row}>{btn("projects", out.length ? `Leave projects out (${out.length})` : "Leave projects out", () => setOpen(!open), "ghost", open ? "ChevronDown" : "ChevronRight")}</View>{open ? <Projects {...{ kit, v, doing, act }} /> : null}</>;
   return <Card kit={kit} testID="voice-reads">
     {all ? <>
-      {line("All your agents", `It can read what they are doing and what they said last. ${v.counts ? "It can also read you their questions and record your answers. Everything else" : "It can read you their questions, but not answer them. What"} you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
+      {line("All your agents", `It can read what they are doing and what they said last. ${records ? "Everything else" : "What"} you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
+      {records === null ? <View testID="voice-answers-ask" style={{ gap: 10 }}>
+        <Text style={t.label}>Should it record your answers to their questions?</Text>
+        <Text style={t.body}>It reads you a question, and what you say goes to the agent that asked. Until now it could only read. An answer allows no step, such as a merge.{v.counts ? "" : " It works once what you say counts like what you type."}</Text>
+        <View style={row}>{btn("answers-yes", "Yes, record them", () => act({ do: "answers", on: true }, "answers-yes"))}{btn("answers-no", "No, only read", () => act({ do: "answers", on: false }, "answers-no"))}</View>
+      </View> : <View testID="voice-answers">{line(records ? "It records your answers to their questions" : "It doesn't record your answers to their questions", records ? `${by ? `Turned on by the agent “${by.name}”, ${new Date(by.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. ` : ""}An answer goes to the agent that asked, and allows no step, such as a merge.` : `It can read them to you.${v.counts ? "" : " Recording works once what you say counts like what you type."}`, btn(records ? "answers-off" : "answers-on", records ? "Turn off" : "Turn on", () => act({ do: "answers", on: !records }, records ? "answers-off" : "answers-on")))}</View>}
       <Text style={t.meta}>This text goes to OpenAI or Anthropic, and passes through Cloudflare.</Text>
       {fold}
       <Text style={t.meta}>Does ChatGPT say that it can't look this up? Then its owner or admin has to press Refresh for Paseo there once. <Link kit={kit} title="How that works" url={REFRESH} /></Text>
-    </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing. Then it can answer that itself, without waiting for a chat.", btn("reads-ask", "All my agents", () => setAsked(true)))
+    </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing, read you their questions and record your answers.", btn("reads-ask", "All my agents", () => setAsked(true)))
       : <>
         <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
-        <Text style={t.body}>{`${v.counts ? "It can also read you their questions and record your answers. Everything else" : "It can only read, also the questions they ask you. What"} you say goes to ${chat}, also when it is meant for another agent. It can also hear the answer to something you typed there at the same time.`}</Text>
+        <Text style={t.body}>{`It can read them and record your answers to their questions${v.counts ? "" : ", once what you say counts like what you type"}. An answer allows no step, such as a merge. Everything else you say goes to ${chat}, also when it is meant for another agent. It can also hear the answer to something you typed there at the same time.`}</Text>
         {fold}
-        <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>
+        <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true, answers: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>
       </>}
   </Card>;
 }

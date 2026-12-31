@@ -203,7 +203,10 @@ try {
   await act({ do: "reads", all: true }); const t1 = Date.now(), facts = await gpt.tool("whats_going_on"); check(`what is going on, after ${Date.now() - t1} ms`, /The Assistant itself waits for an OK/.test(facts) && /Not running: 12\./.test(facts) && /only what Paseo itself knows/.test(facts), facts);
   const one = await gpt.tool("how_is", { name: "Price page" }); check("how one is", /^“Price page” .*\n.*“Hello\.”/s.test(one), one);
   const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /passed to the person's Assistant/.test(passed), passed);
-  await shot("26-reads-on", ["voice-reads"]); await act({ do: "reads", all: false });
+  // Who had it on before is asked whether answers are recorded too.
+  await shot("26-reads-on", ["voice-answers-ask", "voice-reads"]); await pages[0].page.getByTestId("voice-answers-no").click(); check("a press says no", !!await until("it is off", async () => (await view()).answers.on === false));
+  await shot("28-answers-off", ["voice-answers"]);
+  await act({ do: "counts", on: true }); await act({ do: "answers", on: true }); await shot("29-answers-on", ["voice-answers"]); await act({ do: "counts", on: false }); await act({ do: "reads", all: false });
   // Claude too, wrong digits, a stolen key.
   const claude = await signIn("Claude"); await claude.tell(await digits()); await shot("19-both", ["voice-connected"]);
   const wrong = await signIn("ChatGPT"), code = await digits(); for (let n = 0, g = 100_000; n < 5; g++) if (String(g) !== code) { await wrong.tell(String(g)); n++; }

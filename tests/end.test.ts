@@ -247,12 +247,12 @@ async function said(words: string): Promise<void> {
 }
 test("spoken words count like typed ones only once a person said so, and only what was sent from here", async () => {
   // A decision is read out only while all agents are, and recorded only while spoken words count, by the same person's yes.
-  assert.match(await first.tool("next_decision"), /^That is not switched on/); assert.match(await first.tool("decide", { ticket: "x", pick: "A", words: "A" }), /^NOT recorded\. That is not switched on/);
-  await s.act({ do: "reads", all: true }); assert.match(await first.tool("next_decision"), /Which format.*Nothing can be recorded here/s); assert.match(await first.tool("next_decision", { days: 0 }), /^refused: next_decision takes days, about, after, and nothing else/);
-  await s.act({ do: "counts", on: true }); const one = /Ticket (\w+)/.exec(await first.tool("next_decision"))![1]!, decide = (ticket: string) => first.tool("decide", { ticket, pick: "A", words: "the first one" });
+  assert.match(await first.tool("next_decision"), /^That is not switched on/); assert.match(await first.tool("decide", { ticket: "x", pick: "A", words: "A" }), /^Nothing was recorded just now.*That is not switched on/);
+  await s.act({ do: "reads", all: true }); assert.match(await first.tool("next_decision"), /^Nothing can be recorded here.*Which format/s); assert.match(await first.tool("next_decision", { days: 0 }), /^refused: next_decision takes days, about, after, and nothing else/);
+  await s.act({ do: "counts", on: true }); assert.match(await first.tool("next_decision"), /^Answers by voice aren't recorded yet.*before the first question.*Which format/s); assert.equal((await s.view()).answers.on, null); await s.act({ do: "answers", on: true }); const one = /Ticket (\w+)/.exec(await first.tool("next_decision"))![1]!, decide = (ticket: string) => first.tool("decide", { ticket, pick: "A", words: "the first one" });
   await until("the relay said that it arrived", () => (s.decide as any).tickets.at(-1).reached); const soon = await decide(one); assert.match(soon, /^NOT recorded\. That came too soon/); assert.deepEqual(recorded, []);
   const two = /Ticket (\w+)/.exec(soon)![1]!, t = () => (s.decide as any).tickets.at(-1); await until("that arrived too", () => t().reached); t().reached -= 5_000; assert.match(await decide(two), /^Recorded: A, “CSV”.*Nothing waits/s); assert.deepEqual(recorded, ["A"]);
-  delete (s as any).settings.counts; await s.act({ do: "reads", all: false });
+  delete (s as any).settings.counts; delete (s as any).settings.answers; await s.act({ do: "reads", all: false });
   const last = () => chat.x.sent.at(-1)!, ask = async (o = {}) => (await s.vouches({ agent: "assistant", message: last().id, text: last().text, ...o })).counts, file = join(folder, "settings.json");
   // Never asked, as after an update: the lines of before, and nothing is vouched for.
   assert.equal((await s.view()).counts, null); await said("Merge the first one"); assert.match(last().text, /never a permission/); assert.equal(await ask(), false);

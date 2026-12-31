@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { Act, Heard, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
 import { Facts, type Paseo } from "./facts.ts";
+import { underChat, yesOf, type Above, type Yes } from "./answers.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
 import type { Ask, Decider } from "./follow-up.ts";
 import { Decide } from "./decide.ts";
@@ -15,10 +16,10 @@ import { Web } from "./web.ts";
 
 /** Everything together. Until somebody set it up there is no connection, no timer and no read of Paseo. */
 export type ServiceOptions = {
-  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> }; /** What all agents do: read only while the person lets the app hear it. */ paseo: Paseo; ask: Ask; /** What waits for the person, and an answer to it. */ decider: Decider;
+  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void>; /** Paseo's word about who started an agent, read anew. */ above?(id: string): Promise<Above | null> }; /** What all agents do: read only while the person lets the app hear it. */ paseo: Paseo; ask: Ask; /** What waits for the person, and an answer to it. */ decider: Decider;
   cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; /** How long the relay may take to hear of Connect. */ openMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
 };
-type Settings = { version: 1; chat: string | null; ended: View["ended"]; reads?: View["reads"]; /** Missing: never answered, and that is no. */ counts?: boolean };
+type Settings = { version: 1; chat: string | null; ended: View["ended"]; reads?: View["reads"]; /** Missing: never answered, and that is no. */ counts?: boolean; /** Missing: nobody was asked, and that is no (server/answers.ts). */ answers?: Yes };
 const USED_MS = 5 * 60_000, /** So long the page waits for Paseo's word about the chat. */ PAGE_MS = 400;
 
 export class Service {
@@ -32,13 +33,41 @@ export class Service {
     this.vouch = new Vouch({ file: join(o.directory, "spoken.json"), now: o.now, log: o.log });
     this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
-    this.decide = new Decide({ follow: o.decider, whose: () => this.facts.whose(), all: () => this.reads.all, counts: () => this.counts, has: c => this.signIn.has(c), note: m => this.vouch.note(m), now: o.now, log: o.log });
+    this.decide = new Decide({ follow: o.decider, whose: () => this.facts.whose(), all: () => this.reads.all, counts: () => this.counts, answers: () => this.answers, notice: () => { const y = this.settings.answers; return y?.on === true && y.by && !y.told ? y.by : null; }, noticed: () => void this.seen().catch(() => undefined), has: c => this.signIn.has(c), note: m => this.vouch.note(m), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
       ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => { this.talk.sent(id, ok); this.decide.sent(id, ok); }, broke: () => this.talk.broke(), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
   }
   private get signIn(): SignIn { return this.signIn_!; }
   private get reads(): View["reads"] { return this.settings.reads ?? { all: false, out: [] }; }
   private get counts(): boolean { return this.settings.counts === true; }
+  /** Null: nobody was ever asked. A yes counts only as long as the two it stands on do. */
+  private get answers(): boolean | null { const y = yesOf(this.settings.answers); return y && !(this.reads.all && this.counts) ? false : y; }
+  /** One of the two it stands on is switched off: the yes ends with it, and only a person can give it again. */
+  private noAnswers(): void { if (yesOf(this.settings.answers)) this.settings.answers = { on: false }; }
+  /** They saw who turned it on. */
+  async seen(): Promise<void> { await this.start(); const y = this.settings.answers; if (y?.on === true && y.by && !y.told) { this.settings.answers = { ...y, told: true }; await this.write("settings.json", this.settings); } }
+  private allowing: Promise<unknown> = Promise.resolve();
+  /** Whether an agent's session gets the tool for it: only as long as it could work. */
+  offers(agent: { id: string; background: boolean; parent: string | null }): boolean { return this.askable() && !agent.background && !agent.parent && agent.id !== this.settings.chat; }
+  private askable(): boolean { return this.settings.answers === undefined && this.reads.all && this.counts && !!this.settings.chat; }
+  /** The person's own agent passes their yes on (server/answers.ts). Once: any answer that was given before stands. */
+  allowAnswers(agent: { id: string; title: string | null }): Promise<string> {
+    const mine = this.allowing.then(async () => {
+      await this.start();
+      const no = () => { if (this.askable()) return; throw new Error(this.answers ? "It is on already, so nothing changed." : this.settings.answers !== undefined ? "Nothing was changed. This was answered before, and only the person can change it, in Paseo, Settings, Paseo by voice." : "Nothing was changed. This needs All my agents and What I say counts like what I type first, and only the person can turn those on, in Paseo, Settings, Paseo by voice."); };
+      no(); const chat = this.settings.chat;
+      if (!this.o.chats.above || await underChat(agent.id, chat, id => this.o.chats.above!(id))) throw new Error("Nothing was changed. The chat that hears the voice app, and agents it started, can't turn this on. The person can, in Paseo, Settings, Paseo by voice.");
+      // Something may have changed while that was read.
+      no(); if (this.settings.chat !== chat) throw new Error("Nothing was changed. The person chose another chat just now. Ask them.");
+      const answers: Yes = { on: true, by: { name: (agent.title ?? "").replace(/\s+/g, " ").trim().slice(0, 100) || "An agent without a name", at: this.now() } };
+      // On only once it is saved.
+      await this.write("settings.json", { ...this.settings, answers });
+      if (this.unsaved.has("settings.json")) { await this.write("settings.json", this.settings); throw new Error("Nothing was changed: it couldn't be saved. Is the disk of that computer full?"); }
+      no(); this.settings.answers = answers; await this.write("settings.json", this.settings); this.decide.drop(null); this.o.log?.("an agent turned on that answers are recorded");
+      return "It is on: what the person answers by voice to their agents' questions is recorded from now on. Tell them so in one line, and that they can turn it off in Paseo, Settings, Paseo by voice.";
+    });
+    this.allowing = mine.catch(() => undefined); return mine;
+  }
   private write(name: string, data: unknown): Promise<void> {
     const text = JSON.stringify(data);
     return this.writing = this.writing.then(() => writeFileAtomic(join(this.o.directory, name), text)).then(() => { this.unsaved.delete(name); if (name === "settings.json") this.onDisk = (JSON.parse(text) as Settings).counts === true; }).catch(e => { this.unsaved.add(name); this.o.log?.(`${name} couldn't be saved: ${(e as Error).name}`); });
@@ -60,7 +89,7 @@ export class Service {
       const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
       const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, decide: this.decide, all: () => this.reads.all, counts: () => this.counts, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
-      this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
+      this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, answers: () => this.answers === true, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
       await this.follow(); await this.address.start();
     })();
   }
@@ -107,7 +136,7 @@ export class Service {
     }
     this.line.tell();
     const s = this.signIn.status();
-    return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), reads: this.reads, counts: typeof this.settings.counts === "boolean" ? this.settings.counts : null, ended: this.settings.ended };
+    return { chat, address, line: this.line.state, mcp: this.origin && `${this.origin}/mcp`, connect: s, connections: this.signIn.connections().filter(c => !c.waits).map(({ id, app, at, used }) => ({ id, app, at, used })), reads: this.reads, counts: typeof this.settings.counts === "boolean" ? this.settings.counts : null, answers: { on: this.answers, by: (this.answers && this.settings.answers?.by) || null }, ended: this.settings.ended };
   }
   async chatList(): Promise<{ id: string; title: string; project: string | null }[]> { return (await this.o.chats.list()).filter(c => !c.archived).map(({ id, title, project }) => ({ id, title, project })); }
 
@@ -120,7 +149,7 @@ export class Service {
 
   async act(a: Act): Promise<View> {
     await this.start();
-    if (a.do === "chat" || a.do === "reads" || a.do === "leave-out" || a.do === "counts" || a.do === "remove") { this.talk.tellWhole(); this.decide.drop(null); }
+    if (a.do === "chat" || a.do === "reads" || a.do === "leave-out" || a.do === "counts" || a.do === "answers" || a.do === "remove") { this.talk.tellWhole(); this.decide.drop(null); }
     if (a.do === "chat") {
       if (a.id !== this.settings.chat) {
         const c = a.id ? await this.o.chats.get(a.id) : null;
@@ -130,11 +159,15 @@ export class Service {
       }
     } else if (a.do === "reads" || a.do === "leave-out") {
       this.settings.reads = a.do === "reads" ? { ...this.reads, all: a.all } : { ...this.reads, out: [...this.reads.out.filter(p => p.id !== a.id), ...(a.out ? [{ id: a.id, name: a.name }] : [])] };
+      // Settings says beside this switch that it is a yes to both.
+      if (a.do === "reads") { if (!a.all) this.noAnswers(); else if (a.answers) this.settings.answers = { on: true }; }
       await this.write("settings.json", this.settings); await this.kept("It's changed for now.");
+    } else if (a.do === "answers") {
+      this.settings.answers = { on: a.on }; await this.write("settings.json", this.settings); await this.kept("It's changed for now.");
     } else if (a.do === "counts") {
       // What was said before it was switched off counts no more, also when it is switched on again.
       const forget = async () => { if (await this.vouch.forget()) this.unsaved.delete("spoken.json"); else this.unsaved.add("spoken.json"); };
-      if (!a.on) { this.settings.counts = false; await forget(); await this.write("settings.json", this.settings); await this.kept("It's off for now."); }
+      if (!a.on) { this.settings.counts = false; this.noAnswers(); await forget(); await this.write("settings.json", this.settings); await this.kept("It's off for now."); }
       else if (!this.counts) {
         // Nothing may be behind on disk, or what was switched off or disconnected before would come back with it. It is on only once it is saved.
         if (this.unsaved.has("spoken.json")) await forget();
@@ -164,7 +197,7 @@ export class Service {
     else if (a.do === "remove") {
       // The relay forgets our keys while it still can.
       this.signIn.disconnect("all"); this.signIn.moveTo(null); this.line.tell();
-      delete this.settings.reads; delete this.settings.counts; if (!await this.vouch.forget()) this.unsaved.add("spoken.json"); await this.write("settings.json", this.settings); await this.kept("The apps are disconnected for now, but not everything is removed.");
+      delete this.settings.reads; delete this.settings.counts; delete this.settings.answers; if (!await this.vouch.forget()) this.unsaved.add("spoken.json"); await this.write("settings.json", this.settings); await this.kept("The apps are disconnected for now, but not everything is removed.");
       await this.talk.drop(null); await this.address.remove(null); this.origin = null; await this.follow();
     }
     this.line.tell();
@@ -185,7 +218,7 @@ export class Service {
   async vouches(m: { agent: string; message: string; text: string }): Promise<{ counts: false } | { counts: true; heard: Heard | null }> {
     await this.start();
     const c = this.counts ? await this.vouch.from(m) : null;
-    return c && this.counts && this.signIn.has(c.connection) ? { counts: true, heard: c.heard } : { counts: false };
+    return c && this.counts && this.signIn.has(c.connection) && (m.agent !== "follow-up" || this.answers === true) ? { counts: true, heard: c.heard } : { counts: false };
   }
   // Paseo's events, of any chat.
   turnEnded(agent: string, turn: string | null, outcome: Outcome): Promise<void> { return agent === this.settings.chat ? this.talk.turnEnded(agent, turn, outcome) : Promise.resolve(); }

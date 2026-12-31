@@ -102,13 +102,24 @@ With "All my agents" on, the person can go through the questions of their agents
 - Each question has a ticket. Only the newest one of a connection counts, for 15 minutes. The app never names a question itself.
 - Follow-up gives a mark over everything that is read out. If the question changed or was answered meanwhile, nothing is recorded.
 - An answer less than five seconds after the relay confirmed the question is refused, because nobody can have heard it by then. The question is read out again. At most four answers a minute are taken. For one more, the reply says how many seconds are left. The app then sends the same again by itself with the same ticket, and the log says that it happened.
-- When nobody knows whether an answer was recorded, only the very same one may be sent again. It has the same number, so Follow-up records it once.
+- When nobody knows whether an answer was recorded, only the very same one may be sent again. It goes out as it did the first time, with the same number, so Follow-up records it once. From then on no reply says "not recorded" unless Follow-up itself said so, also after a restart: a ticket this process doesn't know may be from before it.
+- When the words begin with a no and the option they pick doesn't, the person is asked once more.
 
-**An answer allows nothing.**
-- It is recorded only while spoken words count like typed ones. Otherwise the question is read out without a ticket, and the reply says why.
+**What makes it a serious one is said.** Why it is a big one and what each option does are read out. What is cut is named, and that the rest stands in Paseo.
+
+**An answer allows nothing.** A no still takes back an order that was typed before, as Follow-up reads it.
+- It is recorded only while three things are on: "All my agents", spoken words that count like typed ones, and "record my answers". Otherwise the question is read out without a ticket, and the reply begins with why.
 - Follow-up asks this plugin back about exactly this answer, each time anew (`voice.vouch`). It records it as said by voice, never as the person's own press.
 - Questions whose answer would start or allow something, like a merge, aren't given out. The app hears how many need a computer, and names those that go through the Assistant.
 - Nothing of a left-out project is given out. That is looked at when the question is read and again before the answer goes on.
+
+**"Record my answers" is a yes of its own.** "All my agents" promised reading only, so who had it on before is asked once in Settings. Until then answers aren't recorded, and the app says so before the first question. Who turns "All my agents" on now reads both there and says yes to both.
+- It ends when one of the two others is switched off, and doesn't come back with them.
+- **One agent call may turn it on** (`server/answers.ts`), so that a person who already told their agent needn't go to Settings. It works once, while nobody ever answered: any no, also one after an agent's yes, and a damaged file stay a no. It takes no fields, and Paseo says who calls.
+- The chat that the voice line talks to can't use it, nor any agent it started, at any depth. When that can't be read, it is refused. An agent that was detached from it has no parent any more, so nothing here can tell.
+- Only sessions that could use it hear of the tool, and only until it is answered.
+- Settings shows the agent's name and the time beside it. Until the person saw that, the first recorded answer says it aloud.
+- **Known limit:** nothing proves that the person asked for it. A planted text could get an agent to make the call. It works once, the person hears of it, one press ends it for good, and no recorded answer allows a step.
 
 **Known limits.**
 - The app says what the person answered, and nothing here hears the person. An order hidden in a question's text could make the app answer by itself. So the reply is to be said aloud, and the app is told that only the person decides. An answer is still only an answer: it allows no step.
@@ -117,7 +128,7 @@ With "All my agents" on, the person can go through the questions of their agents
 - Tickets are only in memory. After a restart the question is read out again.
 
 ## Who may change what
-Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is no agent tool in this version, so none can return a code, a link or the address.
+Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is one agent tool, which only turns on that answers are recorded ("Deciding"). None can return a code, a link or the address.
 
 ## For later: Paseo's own server, with our address
 Paseo 0.23 has its own way for ChatGPT: an MCP server of the daemon, and a plugin may give it a fixed address (compared on 30 December 2026). Then this plugin would be only that address and Follow-up's answers, without a relay protocol, a sign-in and tools of its own. Not now, for two reasons:

@@ -32,7 +32,7 @@ export function followUp(call: CallPlugin, timeoutMs = 2_000): Ask {
 
 /** One thing that waits for the person, as Follow-up gives it (its docs/needs-you.md). `ask` is there only when it can be answered here. */
 export type Listed = { way: "voice" | "assistant" | "computer"; title: string; at: string | null; agentId: string | null; agent: string | null; workspace: string | null;
-  ask?: { ref: string; mark: string; title: string; question: string; options: { letter: string; label: string; consequence?: string }[]; recommend: string | null; background: string | null; links: number } };
+  ask?: { ref: string; mark: string; title: string; question: string; options: { letter: string; label: string; consequence?: string }[]; recommend: string | null; /** Why it is a big one. */ big?: string | null; background: string | null; links: number } };
 /** `unknown`: nobody can say whether it was recorded. Everything but `recorded` and that surely wasn't. */
 export type Answered = { result: "recorded" | "gone" | "changed" | "not-by-voice" | "not-vouched" | "other-content" | "no-such-pick" | "no-later" | "old" | "unknown"; until?: string };
 export type Decider = { list(): Promise<Listed[] | "old" | null>; answer(a: { receipt: string; ref: string; mark: string; pick: string; words: string }): Promise<Answered> };

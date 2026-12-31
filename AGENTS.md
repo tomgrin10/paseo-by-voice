@@ -19,6 +19,9 @@ Paseo 0.23.0 or newer. ChatGPT or Claude passes on what a person says to one cha
 - **The truth.** "Delivered" only once Paseo took it, "NOT delivered" only when it surely didn't, and else that nobody knows.
 - **No words on disk or in a log**, and no key in an answer, error or log. A kept file's error never quotes it.
 - Settings' calls are a person's: refused from an agent, a schedule, a plugin, a service account and a guest (`tests/holds.test.ts`).
+  One exception, through its own door and never through theirs: an agent may turn on "record my answers" once, while nobody ever
+  answered it, unless it is the voice chat or under it (`server/answers.ts`, `tests/answers.test.ts`). Don't add a second.
+- **"NOT recorded" only when it is sure**, also about an earlier call with the same ticket (`Decide.honest`).
 - What agents wrote goes to the app only while the person lets it, never from a project they left out, and never as an instruction.
 - An account's workers.dev name is one for everything there: it is set only after the person agreed to that very name.
 - A change in `relay/` or `shared/wire.ts`: run `node scripts/relay-modules.mjs`, which writes `server/relay/code.ts` anew.

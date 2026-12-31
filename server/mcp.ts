@@ -76,7 +76,7 @@ export class Mcp {
     return this.o.talk.read(LOOKS[tool]!, who.id, call, () => this.look(tool, a, who, call));
   }
   private async look(tool: string, a: Record<string, unknown>, who: Connection, call: number): Promise<Reply> {
-    const no = (text: string): Reply => ({ text: tool === DECIDE ? `NOT recorded. ${text}` : text, error: true });
+    const no = (text: string): Reply => ({ text: tool === DECIDE ? this.o.decide.honest(who.id, a.ticket as string, text) : text, error: true });
     if (!this.o.all()) return no(OFF);
     const now = (this.o.now ?? Date.now)();
     while (this.reads.length && this.reads[0]! <= now - 60_000) this.reads.shift();

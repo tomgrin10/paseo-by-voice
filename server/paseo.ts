@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ROW_KIND, type Row as Shown } from "../shared/contract.ts";
+import type { Above } from "./answers.ts";
 import type { Agent, Paseo } from "./facts.ts";
 import type { ChatInfo, Chats } from "./talk.ts";
 import { stillHas, wholeTurnRows, type TimelineAsk, type TimelinePage } from "./turn-rows.ts";
@@ -11,9 +12,10 @@ const infoOf = (a: Snapshot): ChatInfo => ({ id: a.id, title: a.title?.trim() ||
 const reader = (paseo: PaseoApi, id: string) => { const { timeline } = paseo.agents.ref(id); return async (ask: TimelineAsk) => await timeline.refetch(ask as Parameters<typeof timeline.refetch>[0]) as unknown as TimelinePage; };
 const rowsOf = (paseo: PaseoApi, id: string): Promise<Row[]> => wholeTurnRows(reader(paseo, id));
 /** Paseo as a plugin has it: no connection of our own, and no password. */
-export function chatsOf(paseo: PaseoApi): Chats & { row(id: string, key: string, data: Shown): Promise<void> } {
+export function chatsOf(paseo: PaseoApi): Chats & { above(id: string): Promise<Above | null>; row(id: string, key: string, data: Shown): Promise<void> } {
   return {
     get: async id => { const r = await paseo.agents.ref(id).refresh(); return r ? infoOf(r.agent as Snapshot) : null; },
+    above: async id => { const a = (await paseo.agents.ref(id).refresh())?.agent as (Snapshot & { parentAgentId?: string | null }) | undefined; return a ? { id: a.id, parent: a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null } : null; },
     // Those a person started, newest first. Asked only while somebody chooses, and never for archived ones.
     list: async () => (await paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }], filter: { excludeSubagents: true }, page: { limit: 200 } } as Parameters<PaseoApi["agents"]["list"]>[0])).entries
       .flatMap(e => { const a = e.agent as Snapshot; return a.archivedAt || a.labels?.["paseo.parent-agent-id"] ? [] : [{ ...infoOf(a), project: (e.project as { projectName?: string } | null)?.projectName ?? null }]; }),

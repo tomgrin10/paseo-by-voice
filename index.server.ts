@@ -1,4 +1,5 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { tool } from "./server/answers.ts";
 import { cloudflareBase, relayOpener } from "./server/relay/cloudflare-api.ts";
 import { decider, followUp, PaseoLink } from "./server/follow-up.ts";
 import { agentsOf, chatsOf } from "./server/paseo.ts";
@@ -22,7 +23,7 @@ export default async function contribute(server: PluginServerContext) {
   const service = new Service({ directory: server.dataDir, version: "0.1.0", chats: chatsOf(server.paseo), paseo: agentsOf(server.paseo), ask: followUp(link.call), decider: decider(link.call), cloudflare: cloudflareBase(), open: relayOpener(), log });
   const started = service.start().catch(error => log(`start: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
 
-  server.handle(viewRpc, (_, context) => { person(context); return service.view(); });
+  server.handle(viewRpc, async (_, context) => { person(context); const view = await service.view(); void service.seen().catch(() => undefined); return view; });
   server.handle(chatsRpc, async (_, context) => { person(context); return { chats: await service.chatList() }; });
   server.handle(projectsRpc, async (_, context) => { person(context); return { projects: await service.projects() }; });
   server.handle(actRpc, (input, context) => { person(context); return service.act(input); });
@@ -33,6 +34,14 @@ export default async function contribute(server: PluginServerContext) {
   // Every agent's turns come by here. Paseo is asked nothing unless something said is with that one.
   server.addHook("agent.turn.after", async ({ agent, turnId, outcome }) => { void service.turnEnded(agent.id, turnId, outcome.kind).catch(e => log(`after a turn: ${(e as Error).name}`)); });
   server.addHook("agent.permission.before", async ({ agent }) => { void service.needsOk(agent.id).catch(e => log(`a question: ${(e as Error).name}`)); });
+
+  // The one thing an agent may do here, and only as long as nobody answered it: no other session hears of it.
+  const allow = tool(agent => service.allowAnswers(agent));
+  server.addHook("agent.open.before", async ({ request }) => {
+    // A session never waits long for this.
+    await Promise.race([started, new Promise(r => setTimeout(r, 500).unref?.())]);
+    return service.offers({ id: request.agentId, background: request.background, parent: request.labels["paseo.parent-agent-id"] ?? null }) ? { ...request, tools: [...request.tools, allow] } : undefined;
+  });
 
   return async () => { await started; await service.stop(); await link.close(); };
 }
