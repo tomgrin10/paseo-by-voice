@@ -32,12 +32,14 @@ export async function wholeTurnRows(read: (ask: TimelineAsk) => Promise<Timeline
 
 /** Of these agents Paseo writes a row when an older part of the chat was made short. Of others nobody can see it. */
 const TELLS = new Set(["claude", "codex", "opencode", "pi", "omp"]), LOOKS_BACK = 5;
+/** Commands after which an agent begins anew or goes on elsewhere. Paseo writes no row of its own for them. */
+const FORGETS = /^\s*\/(?:clear|new|reset|compact|rewind|resume)\b/i;
 /** Whether the agent surely still has this message word for word: it is in the chat, and nothing was made short or handed to another agent since. */
 export async function stillHas(read: (ask: TimelineAsk) => Promise<TimelinePage>, message: string): Promise<boolean> {
   let page = await read({ direction: "tail", limit: PAGE_ROWS });
   for (let n = 1; ; n++) {
     for (const { provider, item } of page.entries.toReversed()) {
-      if (item.type === "compaction" || item.type.startsWith("provider_switch")) return false;
+      if (item.type === "compaction" || item.type.startsWith("provider_switch") || item.type === "user_message" && FORGETS.test(item.text ?? "")) return false;
       if (item.type === "user_message" && (item.clientMessageId ?? item.messageId) === message) return !!provider && TELLS.has(provider);
     }
     if (n === LOOKS_BACK || !page.hasOlder || !page.startCursor) return false;

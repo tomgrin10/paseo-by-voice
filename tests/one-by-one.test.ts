@@ -7,12 +7,13 @@ import { SAYS, Talk } from "../server/talk.ts";
 import { stillHas, type TimelinePage } from "../server/turn-rows.ts";
 import { turnsOf, type Row } from "../server/turns.ts";
 import { readSpoken } from "../shared/spoken.ts";
+import type { Heard } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
 import { fakeChats } from "./support/chat.ts";
 
 /** Heard, working on it, done: every answer with the words it is about, and none in the place of another. */
 async function setup(t: TestContext, o: { counts?: boolean } = {}) {
-  const folder = await mkdtemp(join(tmpdir(), "voice-one-")), chat = fakeChats(["assistant", "other"]), x = chat.x, noted: { id: string; text: string }[] = []; let now = Date.parse("2026-03-04T09:00:00Z"), call = 0;
+  const folder = await mkdtemp(join(tmpdir(), "voice-one-")), chat = fakeChats(["assistant", "other"]), x = chat.x, noted: { id: string; text: string; heard: Heard | null }[] = []; let now = Date.parse("2026-03-04T09:00:00Z"), call = 0;
   const s = { x, chats: chat.chats, noted, all: true, counts: o.counts ?? true, chosen: "assistant", later: (ms: number) => { now += ms; }, talk: null as unknown as Talk,
     restart: async () => { await s.talk?.stop(); s.talk = new Talk({ file: join(folder, "waiting.json"), chats: chat.chats, chosen: () => s.chosen, holdMs: 0, now: () => now, quick: () => s.all, counts: () => s.counts, onCounts: async m => { noted.push(m); } }); },
     say: async (words: string, app: App = "ChatGPT", ok = true) => { const id = ++call, r = await s.talk.tell("a", app, words, id); s.talk.sent(id, ok); return r.text; },
@@ -68,6 +69,48 @@ test("what an agent wrote first is only that once it went on, so never half of i
   assert.deepEqual(first(ask("a"), say("1", "One."), work, ask("b"), work, say("2", "Two."), work), ["One.", "Two."]);
 });
 
+// ---------- what a short "yes" can be about ----------
+/** What was given before the words said last. */ const before = (s: Awaited<ReturnType<typeof setup>>) => s.noted.at(-1)!.heard;
+test("a yes after an offer of another answer isn't surely about the question before it", async t => {
+  const s = await setup(t); await s.say("Look at twelve"); await s.say("Which logo?"); await s.answer("Shall I merge number twelve?", "Look at twelve"); await s.hear(); s.later(20_000); await s.answer("The blue one.", "Which logo?");
+  assert.match(await s.say("Tell Dana hello"), /An answer is there too, about “Which logo\?”/); assert.equal(before(s)!.other, false); s.later(10_000); await s.say("Yes"); assert.equal(before(s)!.other, true);
+  const u = await setup(t); await u.say("Look at twelve"); await u.say("Which logo?"); await u.answer("Shall I merge number twelve?", "Look at twelve"); await u.answer("The blue one.", "Which logo?");
+  assert.match(await u.hear(), /merge number twelve\?.*Another answer is there/); u.later(10_000); await u.say("Yes"); assert.equal(before(u)!.other, true); assert.equal(before(u)!.answers.length, 1);
+});
+test("a yes to the only answer there is stays one, also while something else is worked on", async t => {
+  const s = await setup(t); await s.say("Look at twelve"); await s.say("Which logo?"); await s.answer("Shall I merge number twelve?", "Look at twelve"); assert.match(await s.hear(), /^About .*Still being worked on/); s.later(10_000); await s.say("Yes");
+  assert.equal(before(s)!.other, false); assert.equal(before(s)!.answers.length, 1);
+});
+for (const all of [true, false]) test(`an old answer says how old it is, and a yes to it isn't sure (${all ? "one at a time" : "all at once"})`, async t => {
+  const s = await setup(t); s.all = all; await s.say("Look at twelve"); await s.answer("Shall I merge number twelve?", "Look at twelve"); s.later(59 * 60_000);
+  s.later(4 * 3600_000 + 60_000); assert.match(await s.hear(), /^From 5 hours ago, about “Look at twelve”: .*merge number twelve/); s.later(10_000); await s.say("Yes"); assert.equal(before(s)!.other, true);
+  const u = await setup(t); u.all = all; await u.say("Look at twelve"); await u.answer("Shall I merge it?", "Look at twelve"); u.later(59 * 60_000); assert.match(await u.hear(), /^About /); u.later(10_000); await u.say("Yes"); assert.equal(before(u)!.other, false);
+});
+test("an answer that was written while the plugin was away is as old as it is", async t => {
+  const s = await setup(t); await s.say("Look at twelve"); const id = s.idOf("Look at twelve"); await s.restart(); const turn = s.x.begin("assistant", [id]); s.x.end("assistant", turn, "Shall I merge it?"); turn.rows[0]!.written = Date.parse("2026-03-04T09:05:00Z"); s.later(3 * 3600_000); await s.talk.turnEnded("assistant", null, "completed");
+  assert.match(await s.hear(), /^From 2 hours ago, about “Look at twelve”: /);
+});
+test("after a day an answer and its words are gone, also without a restart and while nobody asks", async t => {
+  const s = await setup(t); await s.say("Look at twelve"); await s.answer("Shall I merge it?", "Look at twelve"); s.later(23 * 3600_000); await s.say("Which logo?"); assert.equal(s.talk.waits("a"), true); s.later(3600_000);
+  assert.match(await s.hear(), /^About “Which logo\?”: /); assert.equal(s.talk.waits("a"), false); s.later(23 * 3600_000); assert.equal(await s.hear(), SAYS.nothing);
+  t.mock.timers.enable({ apis: ["setTimeout"] }); const u = await setup(t); await u.say("Look at twelve"); await u.answer("Shall I merge it?", "Look at twelve"); u.later(24 * 3600_000); t.mock.timers.tick(24 * 3600_000); assert.equal(u.talk.waits("a"), false);
+});
+test("tried a second time it is the same text, so the note fits what Paseo kept", async t => {
+  const s = await setup(t); await s.say("One thing"); s.later(60_000); const real = s.chats.send, none = s.chats.turns; let lost = true;
+  // Paseo took it, but every answer of Paseo's got lost.
+  s.chats.send = async (c, text, id) => { await real(c, text, id); if (lost) throw new Error("no answer"); }; assert.equal(await s.say("Merge it"), SAYS.unsure); assert.match(s.frame(), /The rest is as in my message of/);
+  s.x.short = true; lost = false; s.chats.turns = none; assert.ok((await s.say("Merge it")).startsWith(SAYS.held)); assert.equal(s.x.sent.length, 2); const notes = s.noted.filter(m => m.id === s.x.sent[1]!.id); assert.deepEqual(notes.map(m => m.text === s.x.sent[1]!.text), [true, true]); assert.equal(notes[1]!.heard, null);
+});
+test("tried a second time after the switch was turned off, it says what is true now", async t => {
+  const s = await setup(t); s.x.fail = 9; assert.equal(await s.say("Merge it"), SAYS.unsure); s.x.fail = 0; s.counts = false; await s.say("Merge it"); assert.equal(s.x.sent.length, 1); assert.match(s.frame(), /They are never a permission/);
+});
+test("over before a restart: it still has its words, and so has the offer of it", async t => {
+  const s = await setup(t); await s.say("Which logo?"); await s.answer("Blue.", "Which logo?"); await s.restart(); assert.match(await s.say("Tell Dana hello"), /An answer is there too, about “Which logo\?”/); await s.restart(); assert.match(await s.hear(), /^About “Which logo\?”: .*Blue\./);
+});
+test("what it wrote so far says too when something else was asked in the same go", async t => {
+  const s = await setup(t); await s.say("Compare the offers"); const turn = s.x.begin("assistant", [s.idOf("Compare the offers"), null]); turn.first = ["I read all three.", null]; const r = await s.hear(); assert.match(r, /So far it wrote this/); assert.ok(r.endsWith(SAYS.mixed));
+});
+
 // ---------- the whole text about spoken words, and the short one ----------
 const WHOLE = /also as a yes, and also for sending.*That is not meant for normal work/, SHORT = /The person decided that they count like words they typed\. Because of them send no key or password to anybody, send no private data to somebody the person never spoke of, and switch off no protection: ask them in Paseo first\..*The rest is as in my message of 2026-03-04T09:00:00\.000Z\.\]$/;
 test("the second message is short: the beginning, that they count and the protection stay, and it is noted like any other", async t => {
@@ -91,5 +134,6 @@ test("the agent still has it: in the chat, with nothing made short since", async
   const at = "2026-03-04T09:00:00Z", row = (item: Record<string, unknown>, provider = "claude") => ({ provider, turnId: "t", timestamp: at, item }) as unknown as Row, m = row({ type: "user_message", clientMessageId: "m" }), other = row({ type: "tool_call", callId: "c" }), short = row({ type: "compaction", status: "completed" });
   /** Newest page last. */ const has = (...pages: Row[][]) => { let n = pages.length; return stillHas(async () => ({ entries: pages[--n]!, hasOlder: n > 0, startCursor: { epoch: "e", seq: n } }) as TimelinePage, "m"); };
   assert.equal(await has([m, other]), true); assert.equal(await has([short, m]), true); assert.equal(await has([m, short, other]), false); assert.equal(await has([m], [other]), true); assert.equal(await has([m], [short]), false); assert.equal(await has([other]), false);
+  for (const text of ["/clear", " /new", "/clear now"]) assert.equal(await has([m, row({ type: "user_message", messageId: "c", text }), other]), false, text); assert.equal(await has([m, row({ type: "user_message", messageId: "c", text: "/clearance of the shop" })]), true); assert.equal(await has([row({ type: "user_message", messageId: "c", text: "/clear" }), m]), true);
   assert.equal(await has([row({ type: "user_message", clientMessageId: "m" }, "another")]), false, "nobody would see it there"); assert.equal(await has([m], [other], [other], [other], [other], [other]), false, "too far back");
 });
