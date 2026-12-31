@@ -94,22 +94,43 @@ You can change your answer at any time. When Paseo itself asks whether an agent 
 </picture>
 </p>
 
-- The app can only read. What you say to an agent goes to the chat you picked, and that one passes it on.
+- The app can read, and record your answers to your agents' questions if you let it. Everything else you say goes to the chat you picked, also when it is meant for another agent.
 - With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) you also hear what needs you first. Without it you hear who runs and who waits.
 - If ChatGPT says that it can't look this up, its owner or an admin presses Refresh for Paseo there once.
 
+## Answer your agents' questions
+
+Say "Ask Paseo what I can decide". You hear one question of your agents with its options and say your answer. It is recorded, and you hear the next one.
+
+- **Answer as you like:** pick an option, say it in your own words, or say "later".
+- **Choose what you hear:** you get the questions of the last seven days. You can ask for one subject only, or for older ones.
+- **An answer allows no step,** such as a merge. It goes to the agent that asked, and that agent goes on with what it may do anyway.
+- **Some questions aren't read out,** because their answer would start or allow something. You hear which ones go through Follow-up's Assistant, and how many need a computer.
+- **Pictures and links** of a question can only be seen in Paseo.
+- **At most four answers a minute** are recorded.
+
+You need [Follow-up](https://github.com/tomgrin10/paseo-follow-up) 2.13 or later, and three things turned on in Settings:
+
+1. **All my agents.** Turning it on also turns on that your answers are recorded.
+2. **What you say counts like what you type.**
+3. **It records your answers to their questions.** If you had "All my agents" on before this was added, Settings asks you once. Until you say yes, the app only reads the questions to you.
+
+Your own agent can turn on the third one for you, once, when you ask it to in typed words. Nothing can check that you really asked. So Settings shows which agent did it and when, or you hear it with your first recorded answer. If you turn it off, no agent can turn it on again.
+
+Paseo gets your answer from the app and can't hear you itself. An order hidden in a question could make the app answer without you. That is why the app is told to say aloud what was recorded.
+
 ## Who can read it
 
-- **OpenAI or Anthropic** hears you and gets what the chat answers. If you let the app read about all your agents, it also gets their names, what they do and what they said last. The chat you picked can look up everything it can reach on your computer, and may speak of projects you left out. The app can also hear the answer to something you typed there at the same time.
+- **OpenAI or Anthropic** hears you and gets what the chat answers. If you let the app read about all your agents, it also gets their names, what they do, what they said last and the questions they ask you. The chat you picked can look up everything it can reach on your computer, and may speak of projects you left out. The app can also hear the answer to something you typed there at the same time.
 - **Pictures** that an answer names, like screenshots an agent made, can go to OpenAI or Anthropic too, with their names, and through Cloudflare. The app is told to fetch them only when you ask to see them, but nobody can check that. So the chat they came from shows a line each time, like "2 pictures handed to ChatGPT".
   - Only pictures from the folder where that agent works, or from your computer's temporary folder, can go out. Nothing goes out from a project you left out, as long as an agent of it is in Paseo.
   - The plugin doesn't check what is in a picture. A screenshot can show a key or a name.
 - **Cloudflare** passes it on, in your own account, and the program there keeps none of it. Whoever controls that account could read along and speak in your name.
-- **On your disk** the plugin keeps nothing that was said: only times, ids, marks by which it knows its own messages for 30 days, the names of projects you left out, the name and version of the app that asked, and when it loaded the small page that shows pictures. No picture and no name of one is kept.
+- **On your disk** the plugin keeps nothing that was said: only times, ids, marks by which it knows its own messages for 30 days, the names of projects you left out, the name and version of the app that asked, when it loaded the small page that shows pictures, and the name of the agent that turned on recording your answers, if one did. No picture and no name of one is kept. Follow-up keeps the answers it records.
 
 ## Good to know
 
-- It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude. A locked phone and a car weren't tried either. How agents take spoken orders, also planted ones, was tried with Claude Opus 5.6 only. Handing over pictures was tried with stand-ins, so they may not show up in the app. You always find them in Paseo, in the chat that named them: [what was tried](docs/tried.md).
+- It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude. A locked phone and a car weren't tried either. How agents take spoken orders, also planted ones, was tried with Claude Opus 5.6 only. Answering your agents' questions was tried with stand-ins, not yet with the real ChatGPT. Handing over pictures was tried with stand-ins too, so they may not show up in the app. You always find them in Paseo, in the chat that named them: [what was tried](docs/tried.md).
 - If the connection breaks on the way, you hear that nobody knows whether your words arrived. Saying them again doesn't carry them out twice, except when the app gave up just as the answer came.
 - Somebody who knows your address can't reach the chat, but can use up the day's free requests at Cloudflare. Then it works again the next day.
 - To remove it, press **Remove** in Settings under Your address. It leads you through ChatGPT, Claude and Cloudflare.
