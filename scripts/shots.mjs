@@ -1,5 +1,5 @@
 // Every state of the Settings page and the chat, in a real Paseo of its own, with stand-ins for Cloudflare and ChatGPT (tests/support).
-//   node --experimental-strip-types scripts/shots.mjs --out <dir>
+//   node --experimental-strip-types scripts/shots.mjs --out <dir> [--only <pattern>]   (goes through every state, takes only the matching pictures)
 // Needs PLAYWRIGHT_CORE (a playwright-core folder), CHROMIUM (a browser binary) and the Paseo CLI (0.23 or newer) on PATH.
 // This Paseo has a temporary home, a port of its own and one agent that only says what a script gives it. The relay is the real
 // one, in Cloudflare's own engine on this computer. All names, addresses and keys are invented; no page outside is opened.
@@ -16,6 +16,7 @@ import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "../tests/support/fake-clo
 
 const exec = promisify(execFile), sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+const only = arg("--only") ? new RegExp(arg("--only")) : null;
 const out = resolve(arg("--out") ?? "shots"), repo = resolve(import.meta.dirname, "..");
 await fs.mkdir(out, { recursive: true });
 const root = await fs.mkdtemp(join(tmpdir(), "paseo-voice-shots-")), home = join(root, "paseo"), user = join(root, "user"), script = join(root, "script.json"), go2 = join(root, "go");
@@ -77,6 +78,8 @@ try {
   const settings = `http://127.0.0.1:${port}/settings/hosts/srv_voiceshots/plugins/voice/settings`, secrets = [TOKEN, "claimToken"];
   /** One state in all sizes at once. `marks`: what to look at. `before`: what a person does on the page first. */
   const shot = async (name, marks, before, url = settings, wait = "voice-settings") => {
+    // Left out: the first page still goes there, for what is pressed on it afterwards.
+    if (only && !only.test(name)) { if (url === settings) { await pages[0].page.goto(settings); await pages[0].page.getByTestId(wait).filter({ visible: true }).first().waitFor({ timeout: 40_000 }); } return; }
     await Promise.all(pages.map(async ({ name: size, page, scale }) => {
       const id = i => page.getByTestId(i).filter({ visible: true }).first();
       try {
@@ -156,7 +159,7 @@ try {
   // They all see the button before the first one presses it: they share one Paseo.
   let ready = 0, all; const everybody = new Promise(r => { all = r; });
   await shot("12-add-in-chatgpt", ["voice-in-chatgpt"], async (_p, id) => { await id("voice-ChatGPT").waitFor(); if (++ready === pages.length) all(); await everybody; await id("voice-ChatGPT").click(); await id("voice-in-chatgpt").waitFor(); });
-  check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));
+  if (!only) check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));
   await act({ do: "cancel" });
   const from = () => { const ip = `192.0.2.${place++}`; return (path, o = {}) => fetch(`${cf.here(`${origin}/`).replace(/\/$/, "")}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
   const web = [];
