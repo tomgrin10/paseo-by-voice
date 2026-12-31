@@ -20,7 +20,7 @@ export function Reads({ kit, v, doing, act }: Props) {
   const fold = <><View style={row}>{btn("projects", out.length ? `Leave projects out (${out.length})` : "Leave projects out", () => setOpen(!open), "ghost", open ? "ChevronDown" : "ChevronRight")}</View>{open ? <Projects {...{ kit, v, doing, act }} /> : null}</>;
   return <Card kit={kit} testID="voice-reads">
     {all ? <>
-      {line("All your agents", `It can read what they are doing and what they said last. ${records ? "Everything else" : "What"} you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
+      {line("All your agents", `It can read what they are doing, what they said last and what they ask you. ${records ? "Everything else" : "What"} you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
       {records === null ? <View testID="voice-answers-ask" style={{ gap: 10 }}>
         <Text style={t.label}>Should it record your answers to their questions?</Text>
         <Text style={t.body}>It reads you a question, and what you say goes to the agent that asked. Until now it could only read. An answer allows no step, such as a merge.{v.counts ? "" : " It works once what you say counts like what you type."}</Text>
@@ -31,7 +31,7 @@ export function Reads({ kit, v, doing, act }: Props) {
       <Text style={t.meta}>Does ChatGPT say that it can't look this up? Then its owner or admin has to press Refresh for Paseo there once. <Link kit={kit} title="How that works" url={REFRESH} /></Text>
     </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing, read you their questions and record your answers.", btn("reads-ask", "All my agents", () => setAsked(true)))
       : <>
-        <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
+        <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names, what they said last and what they ask you then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
         <Text style={t.body}>{`It can read them and record your answers to their questions${v.counts ? "" : ", once what you say counts like what you type"}. An answer allows no step, such as a merge. Everything else you say goes to ${chat}, also when it is meant for another agent. It can also hear the answer to something you typed there at the same time.`}</Text>
         {fold}
         <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true, answers: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>

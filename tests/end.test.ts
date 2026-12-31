@@ -226,7 +226,7 @@ test("all agents: only once a person switched it on, and off again at once", asy
   assert.match(await first.tool("whats_going_on"), /“Export” \(project “Shop”\)/); assert.match(await first.tool("how_is", { name: "Export" }), /^“Export” .* is running/);
   assert.match(await first.tool("how_is", { name: "Export", agent: "a1" }), /^refused: how_is takes name, and nothing else/); assert.match(await first.tool("send_to_agent", { agentId: "a1" }), /^refused: There is no such tool/);
   // Whoever hasn't said the digits hears nothing.
-  const stranger = await signIn("Claude", newPlace(), /may read what all your agents in Paseo are doing and what they said last, and talk with one chat of yours: <b>Assistant<\/b>/); assert.match(await stranger.a.tool("whats_going_on"), /isn't finished/); await s.act({ do: "cancel" });
+  const stranger = await signIn("Claude", newPlace(), /may read what all your agents in Paseo are doing, what they said last and what they ask you, and talk with one chat of yours: <b>Assistant<\/b>/); assert.match(await stranger.a.tool("whats_going_on"), /isn't finished/); await s.act({ do: "cancel" });
   // Nothing is waited for, and it goes to the chosen chat only.
   const before = chat.x.sent.length; assert.match(await first.tell("For Export in Shop: take the green one"), /^Heard\. The person's Assistant has it, and nothing is done yet/); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "assistant");
   const t = chat.x.begin("assistant", [chat.x.sent.at(-1)!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "Export has it."), "completed");

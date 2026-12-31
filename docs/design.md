@@ -71,7 +71,7 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 | NOT known | Everything else, for instance a line that broke on the way |
 
 ## All my agents
-Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. Then the app gets four more tools. These two only read, and the other two are for "Deciding" below:
+Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names, what they said last and what they ask the person go to OpenAI or Anthropic, and through Cloudflare. Then the app gets four more tools. These two only read, and the other two are for "Deciding" below:
 
 - `whats_going_on {}`: whether the chosen chat itself waits for an OK, who else waits for the person (5 at most), who runs (6 at most), how many more, and the day's line with the time it was written.
 - `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most: how that begins and how it ends, because what is left to do mostly stands at the end.
