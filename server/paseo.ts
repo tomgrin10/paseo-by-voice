@@ -2,13 +2,14 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ROW_KIND, type Row as Shown } from "../shared/contract.ts";
 import type { Agent, Paseo } from "./facts.ts";
 import type { ChatInfo, Chats } from "./talk.ts";
-import { wholeTurnRows, type TimelinePage } from "./turn-rows.ts";
+import { stillHas, wholeTurnRows, type TimelineAsk, type TimelinePage } from "./turn-rows.ts";
 import { turnsOf, type Row } from "./turns.ts";
 
 type PaseoApi = NonNullable<PluginServerContext["paseo"]>;
 type Snapshot = { id: string; title?: string | null; status?: string; archivedAt?: string | null; nextTurnPending?: boolean; pendingPermissions?: unknown[]; labels?: Record<string, string> };
 const infoOf = (a: Snapshot): ChatInfo => ({ id: a.id, title: a.title?.trim() || "A chat without a name", archived: !!a.archivedAt, idle: a.status !== "running" && a.status !== "initializing" && !a.nextTurnPending });
-const rowsOf = (paseo: PaseoApi, id: string): Promise<Row[]> => { const { timeline } = paseo.agents.ref(id); return wholeTurnRows(async ask => await timeline.refetch(ask as Parameters<typeof timeline.refetch>[0]) as unknown as TimelinePage); };
+const reader = (paseo: PaseoApi, id: string) => { const { timeline } = paseo.agents.ref(id); return async (ask: TimelineAsk) => await timeline.refetch(ask as Parameters<typeof timeline.refetch>[0]) as unknown as TimelinePage; };
+const rowsOf = (paseo: PaseoApi, id: string): Promise<Row[]> => wholeTurnRows(reader(paseo, id));
 /** Paseo as a plugin has it: no connection of our own, and no password. */
 export function chatsOf(paseo: PaseoApi): Chats & { row(id: string, key: string, data: Shown): Promise<void> } {
   return {
@@ -18,6 +19,7 @@ export function chatsOf(paseo: PaseoApi): Chats & { row(id: string, key: string,
       .flatMap(e => { const a = e.agent as Snapshot; return a.archivedAt || a.labels?.["paseo.parent-agent-id"] ? [] : [{ ...infoOf(a), project: (e.project as { projectName?: string } | null)?.projectName ?? null }]; }),
     send: async (id, text, messageId) => { await paseo.agents.ref(id).send(text, { messageId, activeTurnBehavior: "queue" }); },
     turns: async id => turnsOf(await rowsOf(paseo, id)),
+    has: (id, message) => stillHas(reader(paseo, id), message),
     row: async (id, key, data) => { await paseo.agents.ref(id).timeline.append({ type: "plugin", id: key, kind: ROW_KIND, version: 1, data }); },
   };
 }

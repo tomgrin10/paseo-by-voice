@@ -1,6 +1,6 @@
 /** What was asked and answered in each turn of a chat. Almost the same as in paseo-slack, server/paseo.ts. */
 /** `prompts`: the message id of everything that was asked in it, null for what has none (another agent, a schedule, Paseo itself). `texts`: what each of them says. */
-export type Turn = { id: string; began: number; prompts: (string | null)[]; texts: string[]; answer: string | null; /** The rows the answer is made of, and when Paseo wrote each. */ rows: { message: string | null; written: number }[]; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
+export type Turn = { id: string; began: number; prompts: (string | null)[]; texts: string[]; /** What the agent wrote first after each of them, once it went on from there. */ first: (string | null)[]; answer: string | null; /** The rows the answer is made of, and when Paseo wrote each. */ rows: { message: string | null; written: number }[]; /** Words are the last thing in it. */ ended: boolean; /** It wrote more after the answer, because a hook spoke to it. */ more: boolean };
 export type Row = { provider?: string; turnId?: string | null; timestamp: string; item: { type: string; text?: string; callId?: string; name?: string; metadata?: { title?: unknown } | null; clientMessageId?: string; messageId?: string } };
 /** What Paseo shows as a line of its own, though it asked the agent something: another agent, a schedule, a pull request. */
 const ASKED = /^paseo-(agent-message|system|change-request):/;
@@ -18,13 +18,15 @@ const isBooks = (item: Row["item"]): boolean => [item.name, item.metadata?.title
  * Rows without a turn belong to none, and are left out: whose they are isn't known.
  */
 export function turnsOf(rows: Row[]): Turn[] {
-  const turns = new Map<string, Turn & { said?: string; /** Since the answer: work, or only book-keeping. */ since?: "work" | "books" }>();
+  const turns = new Map<string, Turn & { /** Written last, and maybe not whole yet. */ now?: { id?: string; text: string }; said?: string; /** Since the answer: work, or only book-keeping. */ since?: "work" | "books" }>();
   for (const { provider, turnId, timestamp, item } of rows) {
     if (!turnId || item.type === "plugin") continue;
     let t = turns.get(turnId);
-    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], texts: [], answer: null, rows: [], ended: false, more: false });
+    if (!t) turns.set(turnId, t = { id: turnId, began: Date.parse(timestamp), prompts: [], texts: [], first: [], answer: null, rows: [], ended: false, more: false });
     const asked = item.type === "user_message" || item.type === "tool_call" && ASKED.test(item.callId ?? "");
-    if (asked) { t.prompts.push(item.type === "user_message" ? item.clientMessageId ?? item.messageId ?? null : null); t.texts.push(item.text ?? ""); }
+    if (t.now && (item.type !== "assistant_message" || item.messageId !== t.now.id)) { const { text } = t.now; if (text.trim()) t.first = t.first.map(f => f ?? text); delete t.now; }
+    if (item.type === "assistant_message") t.now = { id: item.messageId, text: t.now ? `${t.now.text}\n\n${item.text ?? ""}` : item.text ?? "" };
+    if (asked) { t.first.push(null); t.prompts.push(item.type === "user_message" ? item.clientMessageId ?? item.messageId ?? null : null); t.texts.push(item.text ?? ""); }
     if (asked || item.type === "tool_call" && !isBooks(item)) t.since = "work";
     else if (item.type === "tool_call") t.since ??= "books";
     if (item.type === "assistant_message") {
@@ -36,5 +38,5 @@ export function turnsOf(rows: Row[]): Turn[] {
     }
     t.ended = item.type === "assistant_message";
   }
-  return [...turns.values()].map(({ said: _s, since: _i, ...t }) => t);
+  return [...turns.values()].map(({ said: _s, since: _i, now: _n, ...t }) => t);
 }

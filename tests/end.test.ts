@@ -223,9 +223,9 @@ test("all agents: only once a person switched it on, and off again at once", asy
   // Whoever hasn't said the digits hears nothing.
   const stranger = await signIn("Claude", newPlace(), /may read what all your agents in Paseo are doing and what they said last, and talk with one chat of yours: <b>Assistant<\/b>/); assert.match(await stranger.a.tool("whats_going_on"), /isn't finished/); await s.act({ do: "cancel" });
   // Nothing is waited for, and it goes to the chosen chat only.
-  const before = chat.x.sent.length; assert.match(await first.tell("For Export in Shop: take the green one"), /passed to the person's Assistant/); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "assistant");
+  const before = chat.x.sent.length; assert.match(await first.tell("For Export in Shop: take the green one"), /^Heard\. The person's Assistant has it, and nothing is done yet/); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "assistant");
   const t = chat.x.begin("assistant", [chat.x.sent.at(-1)!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "Export has it."), "completed");
-  assert.match(await first.tool("whats_going_on"), /The Assistant's answer to what was said before is there too/); assert.match(await first.hear(), /Export has it/);
+  assert.match(await first.tool("whats_going_on"), /The Assistant's answer to what was said before is there too/); assert.match(await first.hear(), /^About “For Export in Shop: take the green one”: .*Export has it/);
   await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true }); assert.doesNotMatch(await first.tool("whats_going_on"), /Shop|Export/); assert.deepEqual((await s.projects()).map(p => p.name), ["Blog", "Shop"]);
   // It holds over a restart.
   await s.stop(); s = make(); await s.start(); await connected(); assert.deepEqual((await s.view()).reads, { all: true, out: [{ id: "key-Shop", name: "Shop" }] }); await until("the line answers", async () => (await first.rpc("ping")).body?.result); assert.doesNotMatch(await first.tool("whats_going_on"), /Shop|Export/);

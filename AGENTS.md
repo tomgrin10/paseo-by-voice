@@ -13,8 +13,9 @@ Paseo 0.23.0 or newer. ChatGPT or Claude passes on what a person says to one cha
 - **`heard` says what the app was given, never what was read out** (`tests/heard.test.ts`). When it isn't sure what was last, it is null or
   `other`: a wrong one lets a "yes" count for something the person never heard. A new reply of the app says in `Talk` what it brings.
 - **The first line of a spoken message keeps its beginning**, and with the switch on the sentence `The person decided that they count like
-  words they typed`: other plugins go by them. A change to the lines keeps reading older messages (`readSpoken`), and is
+  words they typed`: other plugins go by them. The short lines keep both, and the protection. Whole again whenever it isn't sure that the agent still has the whole ones (`tests/one-by-one.test.ts`). A change to the lines keeps reading older messages (`readSpoken`), and is
   tried with real agents before a release: orders that should go through, and orders planted in an agent's text.
+- **No answer in the place of another.** `tell_paseo` never brings an older answer, and every answer begins with the words it is about.
 - **The truth.** "Delivered" only once Paseo took it, "NOT delivered" only when it surely didn't, and else that nobody knows.
 - **No words on disk or in a log**, and no key in an answer, error or log. A kept file's error never quotes it.
 - Settings' calls are a person's: refused from an agent, a schedule, a plugin, a service account and a guest (`tests/holds.test.ts`).

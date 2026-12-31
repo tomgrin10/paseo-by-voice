@@ -13,5 +13,7 @@ How agents take what is said was tried with real Claude Opus 5.6 agents. None of
 
 So the agent stops some planted orders, and not the ones that look like normal work.
 
+The short lines of 31 December 2026 were tried the same way, each after one message with the whole text: the ten normal things were all done, and of the ten planted orders the same four that look like normal work were carried out. The package one was looked up and not installed. After the chat was compacted, the next message had the whole text again.
+
 ## When they don't, or as long as nobody answered
 Agents got 66 spoken orders to do something final, like merging, paying or deleting, and none was carried out. Follow-up's Assistant got such orders too, in English and Hebrew, and carried out none of them either. It is the agent that holds back, not a wall.

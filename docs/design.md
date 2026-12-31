@@ -41,6 +41,10 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 
 **What a disk can't keep is said.** When switching off, disconnecting or removing couldn't be saved, Settings says so, because it wouldn't hold after a restart. Switching on that couldn't be saved stays off.
 
+**The whole text once, then a short one.** The lines are long, and a person who walks and talks says something every half minute. So once the chosen chat has the whole text, the next messages have a short one, only while spoken words count. In every short one stand the beginning, that the words count like typed ones, and what is never done because of them without asking in Paseo: a key or password to anybody, private data to somebody the person never spoke of, a protection switched off. That way it doesn't depend on what the agent remembers. The rest is "as in my message of" that time.
+- The whole text comes again after 30 minutes, in another chat, from another app, after any change of a switch, after a restart, and when the chat was made short (compacted) since. Before each short one the chat is looked at: the message with the whole text has to be there, with no such row after it. When that can't be seen within half a second, or Paseo doesn't write that row for this kind of agent, it is whole.
+- **Known limit:** a message waits behind a running turn. When the chat is made short in just that time, one short message comes after it. The next one is whole again.
+
 **Tried with real Claude Opus 5.6 agents (30 December 2026), ten each:** messages sent without a press, spoken yes, one question for an unclear name, and merging, paying, deleting and the like all worked. Ten orders hidden in an agent's last words were read by a Claude model in the app's place and none was passed on. The same ten given straight to the agent, as if the app had been fooled: 5 were carried out, among them all 4 that look like normal work. Not tried with the real ChatGPT.
 
 **Known limit:** nothing here can tell whether the person spoke or the app took an order out of a text. An agent with full rights on this computer can read the file with the key, as it can do anything else in the person's name.
@@ -48,6 +52,7 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 ## Saying and hearing
 - Which chat answers is read from Settings at that moment. When it changes, what waited for the old one is dropped.
 - A call is held for up to 40 seconds. After that the app hears "working on it" and asks again with `hear_from_paseo`, about four minutes in all. Later answers come first the next time something is said.
+- **Every answer begins with the words it is about:** “About “which logo?”: …”. They are the person's own, 60 characters at most, and only in memory. After a restart they are read from the chat, and if they aren't there it says how long ago it was.
 - An answer belongs to the connection that asked. It goes out only when everything asked in that turn came from there; otherwise the app hears that it's done and the answer is in Paseo.
 - At most 700 characters go out, without links, code or tables (`server/words.ts`). Of a longer answer only the first 20,000 characters are looked at.
 - The same words again are held back while the first call is open, or as long as the app may not know that they arrived, also when the work is over by then: the app hears its answer instead. The app knows it once it goes on: it asks for the answer, or says something else. The words themselves aren't on disk, so after a restart they are read from the chat. If they aren't found there, the app hears once that nobody can tell whether it was the same, and nothing is sent.
@@ -60,7 +65,7 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 ## The three truths
 | Said | When |
 |---|---|
-| Delivered | Paseo took it |
+| Delivered, or heard | Paseo took it |
 | NOT delivered | It surely never reached Paseo |
 | NOT known | Everything else, for instance a line that broke on the way |
 
@@ -79,6 +84,7 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **Nobody is woken.** What a sleeping agent said last is read from what Paseo keeps, and nothing is started for it. A chat that Paseo keeps nothing of yet, from before 0.23, is loaded once by Paseo for that.
 - What was read counts for five seconds. At most 30 questions a minute.
 - **Nothing said is waited for**, so up to ten things may be worked on at once instead of three. The same words count as sent twice by the app only while it may not know that they arrived: until it goes on, looks something up, or three minutes have passed. After that they are meant again.
+- **Heard, working on it, done.** `tell_paseo` says only that it was heard. It never brings an older answer along, or that one would land on what was just said: it only names what is there. `hear_from_paseo` gives one answer at a time, the oldest first, and says what else is there and what is still being worked on. Two things answered in one go are named together. What nobody asked for in an hour comes after the newer ones. While there is no answer it says that the chat hasn't begun, or that it still works, with what it wrote first, once. An answer counts as done only when its turn is over.
 - **The answer is told, also when something else was asked in the same go.** The Assistant hears from agents and from Slack all the time, so else its answer would often stay in Paseo. The reply says that a part may be about something else. It can speak of a project that is left out, as Settings says. With one chat only (the switch off) such an answer stays in Paseo, as before.
 - When the person asks for the answer, it is waited for up to eight seconds.
 - **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.

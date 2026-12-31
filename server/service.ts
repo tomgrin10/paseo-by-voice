@@ -118,6 +118,7 @@ export class Service {
 
   async act(a: Act): Promise<View> {
     await this.start();
+    if (a.do === "chat" || a.do === "reads" || a.do === "leave-out" || a.do === "counts" || a.do === "remove") this.talk.tellWhole();
     if (a.do === "chat") {
       if (a.id !== this.settings.chat) {
         const c = a.id ? await this.o.chats.get(a.id) : null;

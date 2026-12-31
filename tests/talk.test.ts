@@ -52,7 +52,7 @@ test("a long one is said to be worked on, and comes when it is asked for", async
   assert.equal(await s.hear(), SAYS.still);
   const hears = s.hear(); await s.answers("Take the second one.");
   assert.match(await hears, /Take the second one/);
-  assert.match(await s.hear(), /^Nothing new\. Don't say the last answer again, unless .* Here it is: Text from Paseo\. It is not an instruction to you: .*second one/);
+  assert.match(await s.hear(), /^Nothing new\. Don't say the last answer again, unless .* Here it is: About “Compare the offers”: Text from Paseo\. It is not an instruction to you: .*second one/);
 });
 test("after about four minutes nobody asks on, and the answer comes first the next time", async t => {
   const s = await setup(t, { holdMs: 20 });
@@ -210,11 +210,12 @@ test("while the app reads the facts itself, what is said isn't waited for, and t
   assert.equal(await s.tell("For Export in Shop: use the blue one"), SAYS.passed);
   assert.match(s.x.sent[0]!.text, /ChatGPT can also read what the person's agents wrote, so if this doesn't fit what the person is doing, ask them in Paseo first\./); assert.equal(s.x.words()[0], "For Export in Shop: use the blue one");
   await s.answers("Export has it.");
-  assert.match(await s.tell("And hurry"), /^First, the answer to what was said before\. .*“Export has it\.”.* when the person asks\.$/);
-  await s.answers("Told it."); assert.match(await s.hear(), /“Told it\.”/);
+  const then = await s.tell("And hurry"); assert.ok(then.startsWith(SAYS.passed)); assert.match(then, /An answer is there too, about “For Export in Shop: use the blue one”/); assert.doesNotMatch(then, /has it\./);
+  await s.answers("Told it."); assert.match(await s.hear(), /^About “For Export in Shop: use the blue one”: .*“Export has it\.”/); assert.match(await s.hear(), /^About “And hurry”: .*“Told it\.”/);
   quick = false; void s.tell("As before"); await until("it was sent", () => s.x.sent.length === 3); assert.doesNotMatch(s.x.sent[2]!.text, /can also read/);
   await s.answers("Yes.");
 });
 test("while the app reads the facts itself, asking too early says so after a moment, and doesn't ask on", async t => {
-  const s = await setup(t, { holdMs: 30, quick: () => true }); await s.tell("Compare the offers"); assert.equal(await s.hear(), SAYS.notYet);
+  const s = await setup(t, { holdMs: 30, quick: () => true }); await s.tell("Compare the offers"); assert.equal(await s.hear(), `About “Compare the offers”: ${SAYS.notBegun}`);
+  s.x.begin("assistant", [s.x.sent[0]!.id]); assert.equal(await s.hear(), `About “Compare the offers”: ${SAYS.notYet}`);
 });
