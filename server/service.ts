@@ -3,7 +3,8 @@ import type { Act, Heard, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
 import { Facts, type Paseo } from "./facts.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
-import type { Ask } from "./follow-up.ts";
+import type { Ask, Decider } from "./follow-up.ts";
+import { Decide } from "./decide.ts";
 import { Mcp } from "./mcp.ts";
 import { emptyState, SignIn, type SignInState } from "./oauth.ts";
 import { Line, type SocketLike } from "./relay/line.ts";
@@ -14,7 +15,7 @@ import { Web } from "./web.ts";
 
 /** Everything together. Until somebody set it up there is no connection, no timer and no read of Paseo. */
 export type ServiceOptions = {
-  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> }; /** What all agents do: read only while the person lets the app hear it. */ paseo: Paseo; ask: Ask;
+  directory: string; version: string; chats: Chats & { row?(id: string, key: string, data: Row): Promise<void> }; /** What all agents do: read only while the person lets the app hear it. */ paseo: Paseo; ask: Ask; /** What waits for the person, and an answer to it. */ decider: Decider;
   cloudflare?: string; open?: (url: string) => SocketLike; now?: () => number; holdMs?: number; /** How long the relay may take to hear of Connect. */ openMs?: number; goneMs?: number; backoff?: { min: number; max: number }; log?: (line: string) => void;
 };
 type Settings = { version: 1; chat: string | null; ended: View["ended"]; reads?: View["reads"]; /** Missing: never answered, and that is no. */ counts?: boolean };
@@ -22,7 +23,7 @@ const USED_MS = 5 * 60_000, /** So long the page waits for Paseo's word about th
 
 export class Service {
   private readonly o: ServiceOptions; private readonly now: () => number;
-  readonly address: Address; readonly line: Line; readonly talk: Talk; readonly facts: Facts; private readonly vouch: Vouch; private signIn_: SignIn | null = null; private web: Web | null = null;
+  readonly address: Address; readonly line: Line; readonly talk: Talk; readonly facts: Facts; readonly decide: Decide; private readonly vouch: Vouch; private signIn_: SignIn | null = null; private web: Web | null = null;
   private settings: Settings = { version: 1, chat: null, ended: null }; private origin: string | null = null; private title: string | null = null;
   private writing: Promise<void> = Promise.resolve(); private started: Promise<void> | null = null; private stopped = false; private busy = false; private flushed = 0; /** How long the line is in its state. */ private since = 0;
   constructor(o: ServiceOptions) {
@@ -31,8 +32,9 @@ export class Service {
     this.vouch = new Vouch({ file: join(o.directory, "spoken.json"), now: o.now, log: o.log });
     this.talk = new Talk({ file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
+    this.decide = new Decide({ follow: o.decider, whose: () => this.facts.whose(), all: () => this.reads.all, counts: () => this.counts, has: c => this.signIn.has(c), note: m => this.vouch.note(m), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
-      ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => this.talk.sent(id, ok), broke: () => this.talk.broke(), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
+      ask: async (a, id) => { const r = await this.web!.answer(a, id); await this.writing; return r; }, sent: (id, ok) => { this.talk.sent(id, ok); this.decide.sent(id, ok); }, broke: () => this.talk.broke(), keys: () => this.signIn.hashes(), until: () => this.signIn.until(), onState: () => { this.since = this.now(); }, open: o.open, backoff: o.backoff, log: o.log });
   }
   private get signIn(): SignIn { return this.signIn_!; }
   private get reads(): View["reads"] { return this.settings.reads ?? { all: false, out: [] }; }
@@ -57,7 +59,7 @@ export class Service {
       // A damaged file signs everybody out: better than letting in whoever it can't tell.
       const state = await readJson<SignInState>(join(this.o.directory, "connections.json")).catch(e => { this.o.log?.((e as Error).message); return null; });
       this.signIn_ = new SignIn(state ?? emptyState(), { now: this.o.now, save: s => void this.write("connections.json", s), gone: (id, app, why) => this.gone(id, app, why) });
-      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, all: () => this.reads.all, counts: () => this.counts, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
+      const mcp = new Mcp({ signIn: this.signIn, talk: this.talk, facts: this.facts, decide: this.decide, all: () => this.reads.all, counts: () => this.counts, now: this.o.now, version: this.o.version, onIn: c => { this.settings.ended = null; this.row(this.settings.chat, `voice-in-${c.id}`, { what: "connected", app: c.app, at: this.now() }); } });
       this.web = new Web({ signIn: this.signIn, address: () => this.origin, chat: () => this.title, all: () => this.reads.all, mcp: async (m, who, call) => { if (this.now() - this.flushed > USED_MS) { this.flushed = this.now(); this.signIn.flush(); } return mcp.answer(m, who, call); } });
       await this.follow(); await this.address.start();
     })();
@@ -78,7 +80,7 @@ export class Service {
   }
   /** Something changed while it followed. */ private once = false;
   private gone(id: string, app: App, why: "disconnected" | "code" | "stolen" | "over"): void {
-    void this.talk.drop(id);
+    void this.talk.drop(id); this.decide.drop(id);
     if (why === "over") return;
     if (why !== "disconnected") { this.settings.ended = { app, why, at: this.now() }; void this.write("settings.json", this.settings); }
     this.row(this.settings.chat, `voice-out-${id}`, { what: why === "code" ? "refused" : why, app, at: this.now() });
@@ -118,7 +120,7 @@ export class Service {
 
   async act(a: Act): Promise<View> {
     await this.start();
-    if (a.do === "chat" || a.do === "reads" || a.do === "leave-out" || a.do === "counts" || a.do === "remove") this.talk.tellWhole();
+    if (a.do === "chat" || a.do === "reads" || a.do === "leave-out" || a.do === "counts" || a.do === "remove") { this.talk.tellWhole(); this.decide.drop(null); }
     if (a.do === "chat") {
       if (a.id !== this.settings.chat) {
         const c = a.id ? await this.o.chats.get(a.id) : null;

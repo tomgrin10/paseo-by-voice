@@ -1,6 +1,6 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { cloudflareBase, relayOpener } from "./server/relay/cloudflare-api.ts";
-import { followUp, PaseoLink } from "./server/follow-up.ts";
+import { decider, followUp, PaseoLink } from "./server/follow-up.ts";
 import { agentsOf, chatsOf } from "./server/paseo.ts";
 import { Service } from "./server/service.ts";
 import { actRpc, chatsRpc, linkRpc, projectsRpc, viewRpc, vouchRpc } from "./shared/contract.ts";
@@ -19,7 +19,7 @@ export default async function contribute(server: PluginServerContext) {
   const log = (line: string) => console.error(`[voice] ${line}`);
   // Opened by the first question about all agents, never before.
   const link = new PaseoLink();
-  const service = new Service({ directory: server.dataDir, version: "0.1.0", chats: chatsOf(server.paseo), paseo: agentsOf(server.paseo), ask: followUp(link.call), cloudflare: cloudflareBase(), open: relayOpener(), log });
+  const service = new Service({ directory: server.dataDir, version: "0.1.0", chats: chatsOf(server.paseo), paseo: agentsOf(server.paseo), ask: followUp(link.call), decider: decider(link.call), cloudflare: cloudflareBase(), open: relayOpener(), log });
   const started = service.start().catch(error => log(`start: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
 
   server.handle(viewRpc, (_, context) => { person(context); return service.view(); });
