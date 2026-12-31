@@ -40,7 +40,7 @@ export default async function contribute(server: PluginServerContext) {
   server.addHook("agent.open.before", async ({ request }) => {
     // A session never waits long for this.
     await Promise.race([started, new Promise(r => setTimeout(r, 500).unref?.())]);
-    return service.offers({ id: request.agentId, background: request.background, parent: request.labels["paseo.parent-agent-id"] ?? null }) ? { ...request, tools: [...request.tools, allow] } : undefined;
+    return service.offers({ id: request.agentId, background: request.background, parent: request.labels["paseo.parent-agent-id"] ?? null, scheduled: "paseo.schedule-id" in request.labels }) ? { ...request, tools: [...request.tools, allow] } : undefined;
   });
 
   return async () => { await started; await service.stop(); await link.close(); };

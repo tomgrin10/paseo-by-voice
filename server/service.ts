@@ -2,7 +2,7 @@ import { join } from "node:path";
 import type { Act, Heard, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
 import { Facts, type Paseo } from "./facts.ts";
-import { underChat, yesOf, type Above, type Yes } from "./answers.ts";
+import { barred, yesOf, type Above, type Yes } from "./answers.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
 import type { Ask, Decider } from "./follow-up.ts";
 import { Decide } from "./decide.ts";
@@ -48,7 +48,7 @@ export class Service {
   async seen(): Promise<void> { await this.start(); const y = this.settings.answers; if (y?.on === true && y.by && !y.told) { this.settings.answers = { ...y, told: true }; await this.write("settings.json", this.settings); } }
   private allowing: Promise<unknown> = Promise.resolve();
   /** Whether an agent's session gets the tool for it: only as long as it could work. */
-  offers(agent: { id: string; background: boolean; parent: string | null }): boolean { return this.askable() && !agent.background && !agent.parent && agent.id !== this.settings.chat; }
+  offers(agent: Above & { background: boolean }): boolean { return this.askable() && !agent.background && !agent.scheduled && !agent.parent && agent.id !== this.settings.chat; }
   private askable(): boolean { return this.settings.answers === undefined && this.reads.all && this.counts && !!this.settings.chat; }
   /** The person's own agent passes their yes on (server/answers.ts). Once: any answer that was given before stands. */
   allowAnswers(agent: { id: string; title: string | null }): Promise<string> {
@@ -56,7 +56,7 @@ export class Service {
       await this.start();
       const no = () => { if (this.askable()) return; throw new Error(this.answers ? "It is on already, so nothing changed." : this.settings.answers !== undefined ? "Nothing was changed. This was answered before, and only the person can change it, in Paseo, Settings, Paseo by voice." : "Nothing was changed. This needs All my agents and What I say counts like what I type first, and only the person can turn those on, in Paseo, Settings, Paseo by voice."); };
       no(); const chat = this.settings.chat;
-      if (!this.o.chats.above || await underChat(agent.id, chat, id => this.o.chats.above!(id))) throw new Error("Nothing was changed. The chat that hears the voice app, and agents it started, can't turn this on. The person can, in Paseo, Settings, Paseo by voice.");
+      if (!this.o.chats.above || await barred(agent.id, chat, id => this.o.chats.above!(id))) throw new Error("Nothing was changed. The chat that hears the voice app, agents it started and agents of a schedule can't turn this on. The person can, in Paseo, Settings, Paseo by voice.");
       // Something may have changed while that was read.
       no(); if (this.settings.chat !== chat) throw new Error("Nothing was changed. The person chose another chat just now. Ask them.");
       const answers: Yes = { on: true, by: { name: (agent.title ?? "").replace(/\s+/g, " ").trim().slice(0, 100) || "An agent without a name", at: this.now() } };

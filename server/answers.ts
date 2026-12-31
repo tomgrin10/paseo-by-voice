@@ -10,15 +10,15 @@ export type Yes = { on: boolean; /** The agent that turned it on. Missing: a per
 export const yesOf = (kept: unknown): boolean | null => kept === undefined ? null : !!kept && typeof kept === "object" && (kept as Yes).on === true;
 
 /** An agent as Paseo has it now. Null: it isn't there. */
-export type Above = { id: string; parent: string | null };
+export type Above = { id: string; parent: string | null; /** A schedule started it, so nobody typed to it. */ scheduled: boolean };
 const DEEPEST = 20;
-/** Whether an agent is the chat that the voice line talks to, or was started by it at any depth. Not knowing is yes. An agent that was detached from it has no parent any more, and nothing here can tell. */
-export async function underChat(id: string, chat: string | null, read: (id: string) => Promise<Above | null>): Promise<boolean> {
+/** Whether an agent, or one above it at any depth, is the chat that the voice line talks to or was started by a schedule. Not knowing is yes. An agent that was detached has no parent any more, and one that a schedule only writes to looks like any other: nothing here can tell. */
+export async function barred(id: string, chat: string | null, read: (id: string) => Promise<Above | null>): Promise<boolean> {
   if (!chat) return true;
   for (let at: string | null = id, n = 0; at !== null; n++) {
     if (at === chat || n >= DEEPEST || !at) return true;
     const a: Above | null = await read(at).catch(() => null);
-    if (!a || a.id !== at) return true;
+    if (!a || a.id !== at || a.scheduled) return true;
     at = a.parent;
   }
   return false;

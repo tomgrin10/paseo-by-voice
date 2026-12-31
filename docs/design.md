@@ -116,7 +116,8 @@ With "All my agents" on, the person can go through the questions of their agents
 **"Record my answers" is a yes of its own.** "All my agents" promised reading only, so who had it on before is asked once in Settings. Until then answers aren't recorded, and the app says so before the first question. Who turns "All my agents" on now reads both there and says yes to both.
 - It ends when one of the two others is switched off, and doesn't come back with them.
 - **One agent call may turn it on** (`server/answers.ts`), so that a person who already told their agent needn't go to Settings. It works once, while nobody ever answered: any no, also one after an agent's yes, and a damaged file stay a no. It takes no fields, and Paseo says who calls.
-- The chat that the voice line talks to can't use it, nor any agent it started, at any depth. When that can't be read, it is refused. An agent that was detached from it has no parent any more, so nothing here can tell.
+- The chat that the voice line talks to can't use it, nor an agent that a schedule started, nor any agent under one of them, at any depth. When that can't be read, it is refused.
+- **Known limits:** an agent that was detached from one of them has no parent any more, and a schedule can also write to an agent that is there already. Nothing here can tell those from the person's own.
 - Only sessions that could use it hear of the tool, and only until it is answered.
 - Settings shows the agent's name and the time beside it. Until the person saw that, the first recorded answer says it aloud.
 - **Known limit:** nothing proves that the person asked for it. A planted text could get an agent to make the call. It works once, the person hears of it, one press ends it for good, and no recorded answer allows a step.
