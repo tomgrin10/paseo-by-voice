@@ -32,8 +32,8 @@ export function assistant(go: Go, origin: string, app: "ChatGPT" | "Claude" = "C
     },
     has(b: Record<string, string>) { a.access = b.access_token!; a.refresh = b.refresh_token!; },
     async renew(refresh = a.refresh) { const r = await a.token({ grant_type: "refresh_token", refresh_token: refresh }); if (r.status === 200) a.has(r.body); return r; },
-    async rpc(method: string, params?: unknown, key = a.access) { const r = await go("/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, ...(params ? { params } : {}) }) }); return { status: r.status, headers: r.headers, body: r.headers.get("content-type")?.includes("json") ? await r.json() as any : null }; },
-    async tool(name: string, args: Record<string, unknown> = {}): Promise<string> { const r = await a.rpc("tools/call", { name, arguments: args }); assert.equal(r.status, 200, JSON.stringify(r.body)); if (r.body.error) return `refused: ${r.body.error.message}`; assert.equal(r.body.id, n); return r.body.result.content[0].text; },
+    async rpc(method: string, params?: unknown, key = a.access) { const id = ++n, r = await go("/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) }) }); return { id, status: r.status, headers: r.headers, body: r.headers.get("content-type")?.includes("json") ? await r.json() as any : null }; },
+    async tool(name: string, args: Record<string, unknown> = {}): Promise<string> { const r = await a.rpc("tools/call", { name, arguments: args }); assert.equal(r.status, 200, JSON.stringify(r.body)); if (r.body.error) return `refused: ${r.body.error.message}`; assert.equal(r.body.id, r.id); return r.body.result.content[0].text; },
     tell: (words: string) => a.tool("tell_paseo", { words }), hear: () => a.tool("hear_from_paseo"),
   };
   return a;

@@ -2,6 +2,7 @@
 
 - **ChatGPT and Cloudflare:** in use with the real ones.
 - **Claude:** never tried with the real app. The tests use a stand-in, built after Anthropic's own documentation.
+- **Deciding by voice:** not yet with the real ChatGPT. The tests use stand-ins.
 - **Not tried:** a locked phone, a car, and a Cloudflare account that somebody already had.
 
 How agents take what is said was tried with real Claude Opus 5.6 agents. None of it is a proof for the next order or for another model.

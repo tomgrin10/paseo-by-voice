@@ -71,15 +71,15 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 | NOT known | Everything else, for instance a line that broke on the way |
 
 ## All my agents
-Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. Then the app gets two more tools. Both only read:
+Off, until a person switches it on in Settings, where it says first what goes out: what all agents are doing, their names and what they said last go to OpenAI or Anthropic, and through Cloudflare. Then the app gets four more tools. These two only read, and the other two are for "Deciding" below:
 
 - `whats_going_on {}`: whether the chosen chat itself waits for an OK, who else waits for the person (5 at most), who runs (6 at most), how many more, and the day's line with the time it was written.
 - `how_is { name }`: one agent, what it waits for and what it said last, 400 characters at most: how that begins and how it ends, because what is left to do mostly stands at the end.
 
-**Sending doesn't change.** What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly (decided on 30 December 2026), because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call. Now such an order meets the chosen chat, which looks at it, says what it changed, and is where the person sees it. Sent directly, it would reach a working agent without that.
+**Sending doesn't change.** Only an answer to a question goes another way ("Deciding"). What is said goes to the one chosen chat, also when it is meant for another agent. The app hears at once that it was passed on and doesn't wait: it asks for the answer when the person wants to know. No agent can be written to directly (decided on 30 December 2026), because an order hidden in one agent's text could reach another one that way, and nothing here can tell whether the person or a text made the app call. Now such an order meets the chosen chat, which looks at it, says what it changed, and is where the person sees it. Sent directly, it would reach a working agent without that.
 
 - **Which agents there are is Paseo's to say**, so those of other computers aren't among them. **What matters is Follow-up's**, if it is there and answers within two seconds; otherwise the reply says that it is only what Paseo knows.
-- **One way to Follow-up** (`server/follow-up.ts`): four readings by name, anything else is refused before a call is made. Its Assistant's reading tools answer only to the Assistant's id, which is read anew each time. The same door leads to tools that send and start things, so nothing else in this plugin may use it.
+- **One way to Follow-up** (`server/follow-up.ts`): four readings by name, anything else is refused before a call is made. "Deciding" has a second door with exactly two calls. Its Assistant's reading tools answer only to the Assistant's id, which is read anew each time. The same door leads to tools that send and start things, so nothing else in this plugin may use it.
 - **A project can be left out.** Nothing of it goes out, not even its name, also when it was read a moment before. An agent whose project isn't known is left out then too, and so is the day's line, which may speak of any project. The chosen chat still knows it.
 - **Names are agents' own words.** A name that fits exactly doesn't beat another one that fits too: both are named, and the person says which. Heard almost right is a question, never an answer. Every reply names agent, workspace and project, and never an id.
 - **Nobody is woken.** What a sleeping agent said last is read from what Paseo keeps, and nothing is started for it. A chat that Paseo keeps nothing of yet, from before 0.23, is loaded once by Paseo for that.
@@ -89,8 +89,32 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **The answer is told, also when something else was asked in the same go.** The Assistant hears from agents and from Slack all the time, so else its answer would often stay in Paseo. The reply says that a part may be about something else. It can speak of a project that is left out, as Settings says. With one chat only (the switch off) such an answer stays in Paseo, as before.
 - When the person asks for the answer, it is waited for up to eight seconds.
 - **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.
-- ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
+- ChatGPT may know only the tools it had before until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
 - **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: that the app also reads what agents wrote, and which orders are to be asked about first ("What is said counts like what is typed"). Whether that is seen is up to the agent. With the switch off no spoken word is a permission.
+
+## Deciding
+With "All my agents" on, the person can go through the questions of their agents, one at a time. Follow-up has the questions and records the answers. Without it, or with one that is too old, the app is told so.
+
+- `next_decision { days?, about?, after? }`: the most urgent question with its options, as something to read out, and what else waits. It covers 7 days unless the person says otherwise, and says how many are older. `after` passes one over.
+- `decide { ticket, pick, words }`: the person's answer. The reply says what was recorded and brings the next question, so a decision takes one call.
+
+**An answer can't land on another question.**
+- Each question has a ticket. Only the newest one of a connection counts, for 15 minutes. The app never names a question itself.
+- Follow-up gives a mark over everything that is read out. If the question changed or was answered meanwhile, nothing is recorded.
+- An answer less than five seconds after the relay confirmed the question is refused, because nobody can have heard it by then. The question is read out again. At most four answers a minute are taken.
+- When nobody knows whether an answer was recorded, only the very same one may be sent again. It has the same number, so Follow-up records it once.
+
+**An answer allows nothing.**
+- It is recorded only while spoken words count like typed ones. Otherwise the question is read out without a ticket, and the reply says why.
+- Follow-up asks this plugin back about exactly this answer, each time anew (`voice.vouch`). It records it as said by voice, never as the person's own press.
+- Questions whose answer would start or allow something, like a merge, aren't given out. The app hears how many need a computer, and names those that go through the Assistant.
+- Nothing of a left-out project is given out. That is looked at when the question is read and again before the answer goes on.
+
+**Known limits.**
+- The app says what the person answered, and nothing here hears the person. An order hidden in a question's text could make the app answer by itself. So the reply is to be said aloud, and the app is told that only the person decides. An answer is still only an answer: it allows no step.
+- The agent that asked may act on it as on any answer, with what it may do anyway.
+- What was asked in pictures, or behind a link, can only be seen in Paseo. The app is told how many links there are.
+- Tickets are only in memory. After a restart the question is read out again.
 
 ## Who may change what
 Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is no agent tool in this version, so none can return a code, a link or the address.

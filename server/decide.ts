@@ -31,7 +31,7 @@ export const DECIDE = {
   old: "Follow-up on the person's computer is too old for this, or isn't there. Tell the person to update it. Until then pass on what they decide with tell_paseo.",
   away: "Follow-up didn't answer on the person's computer, so it isn't known what waits. Tell the person, and that they can ask again.",
   off: "Nothing can be recorded here. What the person says doesn't count like typed words yet. They can change that in Paseo, Settings, Paseo by voice. Until then pass their words on with tell_paseo.",
-  none: "Nothing waits that can be decided here.",
+  none: "Nothing waits that can be decided here.", noneOf: "Nothing about that waits that can be decided here. For everything else, call next_decision without about.",
   unsaid: "NOT recorded. Follow-up couldn't make sure that the person said it. Tell the person, and pass on what they decide with tell_paseo.",
   noTicket: "NOT recorded. That ticket isn't the newest one, or it is too old. Read this one out:",
   early: "NOT recorded. That came too soon after the question for the person to have heard it. Read it out again and wait for the person:",
@@ -39,7 +39,7 @@ export const DECIDE = {
   unknown: "It is NOT known whether that was recorded. Tell the person. You can send the very same again with the same ticket, which is safe. Nothing else counts on this ticket.",
   other: "NOT recorded. Something else was sent on this ticket already, and it isn't known whether that was recorded. Tell the person to look in Paseo.",
   done: "NOT recorded. This question has an answer already. If the person wants to correct it, pass their words on with tell_paseo.",
-  fast: "NOT recorded. That were too many answers in one minute. Wait a minute, then ask the person again. The ticket stays the same.",
+  fast: "NOT recorded. Those were too many answers in one minute. Wait a minute, then ask the person again. The ticket stays the same.",
   later: "It stays open, and nothing was sent.", empty: "NOT recorded. There was no choice in it. Ask the person once more. The ticket stays the same.", long: "NOT recorded. That was longer than 2000 characters. Ask the person to say it shorter. The ticket stays the same.",
 } as const;
 const no = (text: string): Reply => ({ text, error: true });
@@ -83,7 +83,7 @@ export class Decide {
       ...(others.length ? [`Not here, but through the Assistant with tell_paseo: ${others.slice(0, NAMED).map(x => name(x.d.title)).join(", ")}${others.length > NAMED ? ` and ${others.length - NAMED} more` : ""}.`] : []),
       ...(hands ? [`Only at a computer: ${hands}.`] : []),
     ].join(" ");
-    const it = open[0]; if (!it) return { text: [DECIDE.none, rest].filter(Boolean).join(" ") };
+    const it = open[0]; if (!it) return { text: [filter.about ? DECIDE.noneOf : DECIDE.none, rest].filter(Boolean).join(" ") };
     if (!this.o.counts()) return { text: `${told(it.d, it.project, now)}\n${rest ? `${rest}\n` : ""}${DECIDE.off}` };
     const t: Ticket = { id: ticketId(id => this.tickets.some(t => t.id === id)), connection, of: it.d, receipt: randomUUID(), made: now, call, reached: null, over: false, filter };
     this.tickets = [...this.tickets, t].slice(-MANY);

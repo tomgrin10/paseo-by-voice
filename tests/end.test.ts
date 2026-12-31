@@ -25,6 +25,8 @@ const make = () => new Service({ directory: folder, version: "test", chats: chat
 /** From one place on the internet. */
 const from = (ip: string): Go => async (path, o = {}) => { const base = cf.here(`${origin}/`).replace(/\/$/, ""); return fetch(`${base}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
 const newPlace = () => from(`192.0.2.${place++}`);
+/** The relay said that every answer arrived. Until then a restart keeps an answer, to give it once more. */
+const allArrived = () => until("nothing waits any more", async () => !(JSON.parse(await readFile(join(folder, "waiting.json"), "utf8")).said as unknown[]).length);
 const connected = () => until("the line is up", async () => (await s.view()).line === "connected");
 
 /** The person presses Connect, goes through the pages, and the app has its first key. */
@@ -199,7 +201,7 @@ test("the line is dead without a word when the answer goes out: the same words d
   const told = first.tell("Order the red sign"); await until("swallowed", () => swallowed === 1); sockets.at(-1)!.close(); assert.equal(await told, UNKNOWN); swallow = () => false;
   await until("the line is back", async () => (await first.rpc("ping")).body?.result);
   assert.match(await first.tell("Order the red sign"), /being worked on already/); assert.equal(chat.x.sent.length, before + 1);
-  const t = chat.x.begin("assistant", [chat.x.sent.at(-1)!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "Ordered."), "completed"); assert.match(await first.hear(), /Ordered/);
+  const t = chat.x.begin("assistant", [chat.x.sent.at(-1)!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "Ordered."), "completed"); assert.match(await first.hear(), /Ordered/); await allArrived();
 });
 test("Settings, open while the line connects after Cloudflare's hour, doesn't take its own line away", async () => {
   for (let n = 0; n < 6; n++) {
@@ -228,7 +230,7 @@ test("all agents: only once a person switched it on, and off again at once", asy
   // Nothing is waited for, and it goes to the chosen chat only.
   const before = chat.x.sent.length; assert.match(await first.tell("For Export in Shop: take the green one"), /^Heard\. The person's Assistant has it, and nothing is done yet/); assert.equal(chat.x.sent.length, before + 1); assert.equal(chat.x.sent.at(-1)!.chat, "assistant");
   const t = chat.x.begin("assistant", [chat.x.sent.at(-1)!.id]); await s.turnEnded("assistant", chat.x.end("assistant", t, "Export has it."), "completed");
-  assert.match(await first.tool("whats_going_on"), /The Assistant's answer to what was said before is there too/); assert.match(await first.hear(), /^About “For Export in Shop: take the green one”: .*Export has it/);
+  assert.match(await first.tool("whats_going_on"), /The Assistant's answer to what was said before is there too/); assert.match(await first.hear(), /^About “For Export in Shop: take the green one”: .*Export has it/); await allArrived();
   await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true }); assert.doesNotMatch(await first.tool("whats_going_on"), /Shop|Export/); assert.deepEqual((await s.projects()).map(p => p.name), ["Blog", "Shop"]);
   // It holds over a restart.
   await s.stop(); s = make(); await s.start(); await connected(); assert.deepEqual((await s.view()).reads, { all: true, out: [{ id: "key-Shop", name: "Shop" }] }); await until("the line answers", async () => (await first.rpc("ping")).body?.result); assert.doesNotMatch(await first.tool("whats_going_on"), /Shop|Export/);
@@ -241,6 +243,7 @@ test("all agents: only once a person switched it on, and off again at once", asy
 async function said(words: string): Promise<void> {
   const n = chat.x.sent.length, told = first.tell(words); await until("the chat has it", () => chat.x.sent.length > n);
   const m = chat.x.sent.at(-1)!; await s.turnEnded(m.chat, chat.x.end(m.chat, chat.x.begin(m.chat, [m.id]), "Done."), "completed"); await told;
+  await allArrived();
 }
 test("spoken words count like typed ones only once a person said so, and only what was sent from here", async () => {
   // A decision is read out only while all agents are, and recorded only while spoken words count, by the same person's yes.
