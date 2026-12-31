@@ -101,7 +101,7 @@ With "All my agents" on, the person can go through the questions of their agents
 **An answer can't land on another question.**
 - Each question has a ticket. Only the newest one of a connection counts, for 15 minutes. The app never names a question itself.
 - Follow-up gives a mark over everything that is read out. If the question changed or was answered meanwhile, nothing is recorded.
-- An answer less than five seconds after the relay confirmed the question is refused, because nobody can have heard it by then. The question is read out again. At most four answers a minute are taken.
+- An answer less than five seconds after the relay confirmed the question is refused, because nobody can have heard it by then. The question is read out again. At most four answers a minute are taken. For one more, the reply says how many seconds are left. The app then sends the same again by itself with the same ticket, and the log says that it happened.
 - When nobody knows whether an answer was recorded, only the very same one may be sent again. It has the same number, so Follow-up records it once.
 
 **An answer allows nothing.**

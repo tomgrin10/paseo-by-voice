@@ -73,7 +73,9 @@ test("no answer without the two switches or the connection, and four in a minute
   const a = setup(); a.x.counts = false; const text = await a.next(); assert.doesNotMatch(text, /Ticket/); assert.match(text, /Which format.*tell_paseo/s); assert.equal(await a.decide("abc", "A"), DECIDE.off);
   for (const what of ["counts", "all", "has"] as const) { const b = setup(), t = ticket(await b.next()); b.x[what] = false; await b.decide(t, "A"); assert.equal(b.x.got.length, 0, what); }
   const c = setup(); c.x.list = Array.from({ length: 9 }, (_, n) => ask(`N${n}`, `Number ${n}?`)); let r = await c.next(); for (let n = 0; n < 4; n++) r = await c.decide(ticket(r), "A", "A", "one", 6_000);
-  const t = ticket(r); assert.equal(await c.decide(t, "A", "A", "one", 6_000), DECIDE.fast); assert.equal(c.x.got.length, 4); assert.match(await c.decide(t, "A", "A", "one", MINUTE), /^Recorded/);
+  const t = ticket(r); const fast = await c.decide(t, "A", "A", "one", 6_000), left = Number(/^NOT recorded\..*Try again in (\d+) seconds: .*without asking the person again/.exec(fast)?.[1]); assert.ok(left > 1 && left < 60, fast); assert.equal(c.x.got.length, 4);
+  // A second before the time that was said it is still too early, and at that time the same goes through.
+  assert.equal(await c.decide(t, "A", "A", "one", (left - 1) * 1_000), DECIDE.fast(1)); assert.match(DECIDE.fast(1), /in 1 second:/); assert.equal(c.x.got.length, 4); assert.match(await c.decide(t, "A", "A", "one", 1_000), /^Recorded/);
 });
 test("a choice that isn't there leaves the ticket as it is", async () => {
   const { x, next, decide } = setup(), t = ticket(await next()); assert.equal(await decide(t, "C"), DECIDE.empty); assert.equal(await decide(t, "", " ? "), DECIDE.empty); assert.equal(await decide(t, "", "x".repeat(2_001)), DECIDE.long); assert.equal(x.got.length, 0); assert.match(await decide(t, "A"), /^Recorded/);

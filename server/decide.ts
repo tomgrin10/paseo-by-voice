@@ -39,7 +39,7 @@ export const DECIDE = {
   unknown: "It is NOT known whether that was recorded. Tell the person. You can send the very same again with the same ticket, which is safe. Nothing else counts on this ticket.",
   other: "NOT recorded. Something else was sent on this ticket already, and it isn't known whether that was recorded. Tell the person to look in Paseo.",
   done: "NOT recorded. This question has an answer already. If the person wants to correct it, pass their words on with tell_paseo.",
-  fast: "NOT recorded. Those were too many answers in one minute. Wait a minute, then ask the person again. The ticket stays the same.",
+  fast: (seconds: number) => `NOT recorded. Only four answers a minute are taken. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}: send the very same by yourself then, with the same ticket, without asking the person again. If the person says something else meanwhile, that counts instead.`,
   later: "It stays open, and nothing was sent.", empty: "NOT recorded. There was no choice in it. Ask the person once more. The ticket stays the same.", long: "NOT recorded. That was longer than 2000 characters. Ask the person to say it shorter. The ticket stays the same.",
 } as const;
 const no = (text: string): Reply => ({ text, error: true });
@@ -105,7 +105,7 @@ export class Decide {
       const letter = pick.toUpperCase(), later = pick.toLowerCase() === "later";
       if (later ? false : pick ? !t.of.ask.options.some(o => o.letter === letter) : !sameWords(words)) return no(DECIDE.empty);
       const now = this.now(); while (this.answers.length && this.answers[0]! <= now - 60_000) this.answers.shift();
-      if (this.answers.length >= ANSWERS_A_MINUTE) return no(DECIDE.fast);
+      if (this.answers.length >= ANSWERS_A_MINUTE) { const left = Math.max(1, Math.ceil((this.answers[0]! + 60_000 - now) / 1_000)); this.o.log?.(`an answer came too fast: ${left} s to wait`); return no(DECIDE.fast(left)); }
       this.answers.push(now); t.said = said;
     }
     const r = await (t.going ??= this.send(t, pick.toLowerCase() === "later" ? "later" : pick.toUpperCase(), words).finally(() => { t.going = undefined; }));
