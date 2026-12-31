@@ -115,7 +115,7 @@ You need [Follow-up](https://github.com/tomgrin10/paseo-follow-up) 2.13 or later
 2. **What you say counts like what you type.**
 3. **It records your answers to their questions.** If you had "All my agents" on before this was added, Settings asks you once. Until you say yes, the app only reads the questions to you.
 
-Your own agent can turn on the third one for you, once, when you ask it to in typed words. Nothing can check that you really asked. So Settings shows which agent did it and when, or you hear it with your first recorded answer. If you turn it off, no agent can turn it on again.
+Your own agent can turn on the third one for you, once, when you ask it to in typed words. Nothing can check that you really asked. So Settings shows which agent did it and when. If you haven't seen that yet, you hear it with your first recorded answer. If you turn it off, no agent can turn it on again.
 
 Paseo gets your answer from the app and can't hear you itself. An order hidden in a question could make the app answer without you. That is why the app is told to say aloud what was recorded.
 
