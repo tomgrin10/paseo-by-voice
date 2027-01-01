@@ -96,7 +96,7 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 An answer can name pictures, like screenshots an agent made. The words come first and say how many there are. The pictures leave this computer only when the app calls `show_pictures { from? }`, which it is told to do only when the person asks to see them.
 
 - **Only what the last answer names:** the last one with pictures that this connection was told, by the chosen chat or by `how_is`, for an hour. They are written as a picture, a link, `a path in code marks`, or a path on a line of its own. The app can't name a file. `from` is only a number.
-- **Only from the folder where that agent works,** after every link in the path was followed. A web address is never fetched. Nothing of a left-out project goes out, nor from a folder where an agent of such a project works, also when the chosen chat works above it. That is looked at again right before they go.
+- **Only from the folder where that agent works, or the system's temporary folder,** where agents often put screenshots. Every link in the path is followed first. Whose a file in the temporary folder is, nobody can tell. So once any project is left out, only one part of it counts: the one Claude Code names after the folder where that agent works (`/tmp/claude-<user>/<folder with dashes>`), and not if a left-out folder gives the same name. A web address is never fetched. Nothing of a left-out project goes out, nor from a folder where an agent of such a project works, also when the chosen chat works above it. That is looked at again right before they go.
 - **Real pictures only.** The first bytes say what it is: PNG, JPEG or WebP. What isn't the picture is taken out: the place a photo was taken, comments, anything after its end.
 - **Small enough.** One reply has 900,000 letters of pictures at most, because the relay takes a megabyte in one go. A large PNG becomes a JPEG of 1,600 dots on its long side or less. There is no way here to make a large JPEG or WebP smaller, so those are named as not handed over. What didn't fit comes with `from`.
 - **How it gets there:** ChatGPT mostly shows no plain picture of a tool, so the tool has a page of its own (`server/picture-page.ts`, "MCP Apps"). The page gets the pictures in `_meta`, loads nothing from anywhere and calls nothing but its own size and full screen. Beside the words they stand as plain pictures too, as far as there is room for both, so that a model that can see them can talk about them. Claude gets them only there, and the page reads them from there.
@@ -105,7 +105,8 @@ An answer can name pictures, like screenshots an agent made. The words come firs
 - `times.json` keeps with a call what the app said it is, its name and version, and when it fetched the page.
 
 **Known limits.**
-- A picture outside the agent's folder, like one in a temporary folder, can't go out. The answer says that it is only in Paseo.
+- With no project left out, an answer can name a picture that another agent put in the temporary folder, and it can go out.
+- A picture anywhere else can't go out. The answer says that it is only in Paseo.
 - A hidden order in a text could make the app ask for the pictures without the person. They go only to the person's own conversation, where the text that names them went already.
 - What is in a picture isn't looked at. A screenshot can show a key or a name.
 - A left-out project without any agent in Paseo has no folder known here. Its files are kept back only if they aren't in the asked agent's folder.

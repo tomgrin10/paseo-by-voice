@@ -30,7 +30,7 @@ export class Service {
     this.o = o; this.now = o.now ?? Date.now;
     this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, onUp: () => void this.follow().catch(e => o.log?.(`the line couldn't begin: ${(e as Error).name}`)), line: () => this.line.state === "off" ? null : { state: this.line.state, since: this.since, anew: () => this.line.anew() } });
     this.vouch = new Vouch({ file: join(o.directory, "spoken.json"), now: o.now, log: o.log });
-    this.pictures = new Pictures({ where: id => this.where(id), folder: async id => (await o.chats.get(id))?.folder ?? null, now: o.now, log: o.log });
+    this.pictures = new Pictures({ where: id => this.where(id), folder: async id => { const folder = (await o.chats.get(id))?.folder; return folder ? { folder, left: this.reads.out.length > 0 } : null; }, now: o.now, log: o.log });
     this.talk = new Talk({ pictures: (connection, agent, about, answer) => this.pictures.say(connection, agent, about, answer), file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
@@ -58,7 +58,7 @@ export class Service {
     const agents = chosen && !out.length ? [] : await this.o.paseo.agents(), me = agents.find(a => a.id === id), left = new Set(out.map(p => p.id));
     if (!chosen && !me || out.length && (!me?.project || left.has(me.project.id))) return null;
     const chat = await this.o.chats.get(id);
-    return chat?.folder ? { title: chat.title, folder: chat.folder, out: agents.flatMap(a => a.project && left.has(a.project.id) && a.folder ? [a.folder] : []) } : null;
+    return chat?.folder ? { title: chat.title, folder: chat.folder, left: out.length > 0, out: agents.flatMap(a => a.project && left.has(a.project.id) && a.folder ? [a.folder] : []) } : null;
   }
   start(): Promise<void> {
     return this.started ??= (async () => {

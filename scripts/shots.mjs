@@ -27,7 +27,7 @@ const paseo = realpathSync(process.env.PATH.split(delimiter).map(d => join(d, "p
 const cf = await fakeCloudflare();
 const LONG = "Compare the three offers for the new shop sign and tell me the best one";
 await fs.writeFile(script, JSON.stringify({
-  "Show me the shop": ["The shop is ready.\n\n![The shop](shots/shop.png)\n![The cart](shots/cart.png)\n![Outside](../outside.png)"], "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
+  "Show me the shop": ["The shop is ready.\n\n![The shop](shots/shop.png)\n![The cart](shots/cart.png)\n![Outside](/etc/outside.png)"], "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
   [LONG]: [{ wait: go2 }, "Take the second one. It costs forty more than the cheapest, but they put it up themselves, and it has the longest warranty."],
   "Good, and merge the price page": ["I'll keep the price page ready, and it waits for your press in Paseo."],
   "Touch the site": [{ ask: true }, "Done."],
@@ -184,7 +184,7 @@ try {
   // Talking.
   const short = await gpt.tell("What needs me today?"); check("a short question comes back with the chat's own answer", /Two things\. The price page waits/.test(short), short);
   // Pictures: how many there are comes with the words, and they come only when they are asked for.
-  await fs.mkdir(join(dir, "shots")); await fs.writeFile(join(dir, "shots", "shop.png"), png(1800, 1100)); await fs.writeFile(join(dir, "shots", "cart.png"), png(390, 300)); await fs.writeFile(join(root, "outside.png"), png(30, 20));
+  await fs.mkdir(join(dir, "shots")); await fs.writeFile(join(dir, "shots", "shop.png"), png(1800, 1100)); await fs.writeFile(join(dir, "shots", "cart.png"), png(390, 300));
   const named = await gpt.tell("Show me the shop"); check("an answer says how many pictures belong to it", /The shop is ready.*2 pictures belong to it, and none was sent/.test(named), named);
   const t3 = Date.now(), got = (await gpt.rpc("tools/call", { name: "show_pictures", arguments: {} })).body.result, mine = got._meta?.["paseo-by-voice/pictures"] ?? []; check(`both pictures come when they are asked for, after ${Date.now() - t3} ms, and nothing from outside the folder`, mine.map(p => `${p.name} ${p.mime}`).join() === "The shop image/jpeg,The cart image/png" && got.content.length === 3 && /NOT handed over, because .*“Outside”/.test(got.content[0].text), got.content[0].text);
   const t0 = Date.now(), working = await gpt.tell(LONG); check(`long work: told that it runs, after ${Math.round((Date.now() - t0) / 1000)} s`, /^Delivered\. Paseo is working/.test(working) && Date.now() - t0 < 45_000, working);

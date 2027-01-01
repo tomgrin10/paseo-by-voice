@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { deflateSync } from "node:zlib";
@@ -61,10 +61,10 @@ test("pictures are found as agents write them, in order and each once, and nothi
 
 async function setup(t: TestContext, where: Partial<Where> = {}) {
   const root = await mkdtemp(join(tmpdir(), "voice-pictures-")), folder = join(root, "work"); await mkdir(join(folder, "shots"), { recursive: true }); t.after(() => rm(root, { recursive: true, force: true }));
-  const s = { root, folder, now: 1_000_000, gone: false, where: { title: "Export", folder, out: [], ...where } as Where, slow: 0,
+  const s = { root, folder, now: 1_000_000, gone: false, temp: join(root, "temp"), where: { title: "Export", folder, out: [], left: false, ...where } as Where, slow: 0,
     put: async (path: string, b: Buffer | string = png(30, 20)) => { await writeFile(join(folder, path), b); return path; },
     p: null as unknown as Pictures };
-  s.p = new Pictures({ where: async () => s.gone ? null : structuredClone(s.where), folder: async () => { if (s.slow) await new Promise(r => setTimeout(r, s.slow)); return s.where.folder; }, now: () => s.now });
+  s.p = new Pictures({ where: async () => s.gone ? null : structuredClone(s.where), folder: async () => { if (s.slow) await new Promise(r => setTimeout(r, s.slow)); return s.where; }, now: () => s.now, temp: [s.temp] });
   return s;
 }
 test("an answer says first how many there are and how to ask, and they go out only when asked for", async t => {
@@ -90,9 +90,20 @@ test("a file that is swapped for a link after it was named stays here", async t 
 });
 test("a project that is left out stays out, also below the agent's folder and when it is left out just now", async t => {
   const s = await setup(t); await mkdir(join(s.folder, "shop")); await s.put("shop/a.png"); await s.put("b.png"); await s.p.say("c", "a", "x", "![a](shop/a.png) ![b](b.png)");
-  s.where.out = [join(s.folder, "shop")]; assert.deepEqual((await s.p.show("c")).shots!.map(x => x.name), ["b"]);
+  s.where.out = [join(s.folder, "shop")]; s.where.left = true; assert.deepEqual((await s.p.show("c")).shots!.map(x => x.name), ["b"]);
   s.gone = true; const r = await s.p.show("c"); assert.equal(r.shots, undefined); assert.match(r.text, /^NOT shown\./);
-  s.gone = false; let n = 0; const p = new Pictures({ where: async () => n++ ? null : s.where, folder: async () => s.folder }); await p.say("c", "a", "x", "![b](b.png)"); assert.equal((await p.show("c")).shots, undefined, "left out while they were read");
+  s.gone = false; let n = 0; const p = new Pictures({ where: async () => n++ ? null : s.where, folder: async () => s.where, temp: [] }); await p.say("c", "a", "x", "![b](b.png)"); assert.equal((await p.show("c")).shots, undefined, "left out while they were read");
+});
+test("the temporary folder counts too, and with a project left out only the part that is this agent's", async t => {
+  const s = await setup(t), part = (folder: string) => join(s.temp, `claude-${userInfo().uid}`, folder.replace(/[^A-Za-z0-9]/g, "-"), "x"), mine = part(s.folder), other = part(join(s.root, "shop")); for (const d of [mine, other]) { await mkdir(d, { recursive: true }); await writeFile(join(d, "a.png"), png(30, 20)); }
+  await writeFile(join(s.temp, "loose.png"), png(30, 20)); await writeFile(join(s.root, "secret.png"), png(30, 20)); await symlink(join(s.root, "secret.png"), join(s.temp, "link.png"));
+  const words = `![mine](${mine}/a.png) ![other](${other}/a.png) ![loose](${s.temp}/loose.png) ![link](${s.temp}/link.png) ![up](${s.temp}/../secret.png)`, got = async () => { await s.p.say("c", "a", "x", words); return (await s.p.show("c")).shots?.map(x => x.name) ?? []; };
+  assert.deepEqual(await got(), ["mine", "other", "loose"]);
+  s.where.left = true; s.where.out = [join(s.root, "shop")]; assert.deepEqual(await got(), ["mine"]);
+  // No agent works there any more, so its folder isn't known: still nothing of it.
+  s.where.out = []; assert.deepEqual(await got(), ["mine"]);
+  // Another folder that gives the same name.
+  s.where.out = [s.folder.replace(/voice-pictures-(?=[^/]*\/work$)/, "voice.pictures.")]; assert.notEqual(s.where.out[0], s.folder); assert.deepEqual(await got(), []);
 });
 test("more than fits comes with the next call, and every one exactly once", async t => {
   const s = await setup(t), n = 14; for (let i = 0; i < n; i++) await s.put(`${i}.png`, png(700, 420, (x, y) => x < 260 ? noisy(x + i, y) : fields(x, y)));
