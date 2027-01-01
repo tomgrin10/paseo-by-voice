@@ -187,12 +187,13 @@ try {
   await fs.mkdir(join(dir, "shots")); await fs.writeFile(join(dir, "shots", "shop.png"), png(1800, 1100)); await fs.writeFile(join(dir, "shots", "cart.png"), png(390, 300));
   const named = await gpt.tell("Show me the shop"); check("an answer says how many pictures belong to it", /The shop is ready.*2 pictures belong to it, and none was sent/.test(named), named);
   const t3 = Date.now(), got = (await gpt.rpc("tools/call", { name: "show_pictures", arguments: {} })).body.result, mine = got._meta?.["paseo-by-voice/pictures"] ?? []; check(`both pictures come when they are asked for, after ${Date.now() - t3} ms, and nothing from outside the folder`, mine.map(p => `${p.name} ${p.mime}`).join() === "The shop image/jpeg,The cart image/png" && got.content.length === 3 && /NOT handed over, because .*“Outside”/.test(got.content[0].text), got.content[0].text);
+  check("and the chat shows that they went out", !!await until("the row", async () => JSON.stringify(await client.fetchAgentTimeline(chat, { direction: "tail", limit: 20 })).includes('"what":"pictures"')));
   const t0 = Date.now(), working = await gpt.tell(LONG); check(`long work: told that it runs, after ${Math.round((Date.now() - t0) / 1000)} s`, /^Delivered\. Paseo is working/.test(working) && Date.now() - t0 < 45_000, working);
   const hearing = gpt.hear(); await sleep(500); await fs.writeFile(go2, ""); const later = await hearing; check("and the answer comes as soon as it is there", /Take the second one/.test(later), later);
   const merge = await gpt.tell("Good, and merge the price page"); check("an order to merge arrives with our words around it", /waits for your press/.test(merge) && /never a permission/.test((await fs.readFile(join(root, "echo.log"), "utf8"))), merge);
   const ws = (await client.fetchAgent(chat)).agent.workspaceId, chatUrl = `http://127.0.0.1:${port}/h/srv_voiceshots/workspace/${ws}?open=agent:${chat}`;
   await fetch(`http://127.0.0.1:${port}/`); await Promise.all(pages.map(async ({ page }) => { await page.goto(`http://127.0.0.1:${port}/`); const skip = page.getByText("Skip setup").filter({ visible: true }).first(); if (await skip.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { await skip.click(); await skip.waitFor({ state: "hidden" }); } }));
-  await shot("17-chat", ["voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
+  await shot("17-chat", ["voice-pictures", "voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
   await shot("18-chat-what-the-agent-got", ["voice-raw"], (page) => page.getByRole("button", { name: "Show what the agent got" }).filter({ visible: true }).first().click(), chatUrl, "voice-said");
   // Whether spoken words count: asked once, and nothing counts before.
   check("nobody was asked yet, so nothing counts", (await view()).counts === null);
