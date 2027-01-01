@@ -102,7 +102,7 @@ An answer can name pictures, like screenshots an agent made. The words come firs
 - **How it gets there:** ChatGPT mostly shows no plain picture of a tool, so the tool has a page of its own (`server/picture-page.ts`, "MCP Apps"). The page gets the pictures in `_meta`, loads nothing from anywhere and calls nothing but its own size and full screen. Beside the words they stand as plain pictures too, as far as there is room for both, so that a model that can see them can talk about them. Claude gets them only there, and the page reads them from there.
 - **Nobody can know whether the person sees them.** So the reply never says that they were sent or shown. It says where they are in Paseo.
 - **The chat shows it.** Nobody can check that the person asked, so the chat the pictures came from gets a row each time: "2 pictures handed to ChatGPT".
-- One call at a time for everybody, and each has 12 seconds. A second one waits that long at most, because the relay gives up after 50.
+- One call at a time for everybody, and each has 12 seconds. A second one waits that long at most, because the relay gives up after 50. One picture is waited for 3 seconds. On a network drive that hangs, a read can't be stopped and keeps one of the four threads Node has for files. So only two are ever open, also while an answer's pictures are counted. While both hang, no picture goes out, also from another drive, until the drive answers or Paseo starts again.
 - At most six such calls a minute. Names and paths are only in memory.
 - `times.json` keeps with a call what the app said it is, its name and version, and when it fetched the page.
 

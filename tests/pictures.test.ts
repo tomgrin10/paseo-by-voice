@@ -137,6 +137,17 @@ test("it ends in time when nothing fits, and only one is made ready at a time", 
   const q = new Pictures({ where: async () => { most = Math.max(most, ++at); await new Promise(r => setTimeout(r, 5)); at--; return s.where; }, folder: async () => s.where, temp: [], onShown: (_a, _c, n) => rows.push(n) });
   for (const c of ["a", "b", "c"]) await q.say(c, "a", "x", "![g](good.png)"); most = 0; const all = await Promise.all(["a", "b", "c"].map(c => q.show(c))); assert.deepEqual(all.map(r => r.shots?.length), [1, 1, 1]); assert.equal(most, 1); assert.deepEqual(rows, [1, 1, 1]);
 });
+test("a drive that hangs: the others still go out, never more than two reads are open, and it goes on once it answers", async t => {
+  const s = await setup(t), at = { title: "Shop", folder: s.folder, out: [], left: false }, hanging: (() => void)[] = []; let open = 0, most = 0;
+  const p = new Pictures({ where: async () => at, folder: async () => at, temp: [], readMs: 60, now: () => s.now, read: async path => { most = Math.max(most, ++open); try { await (/hang/.test(path) ? new Promise<void>(r => hanging.push(r)) : new Promise(r => setTimeout(r, 1))); return png(30, 20); } finally { open--; } } });
+  const many = Array.from({ length: 30 }, (_, i) => `![p](${i}.png)`).join("\n"); assert.match(await p.say("c", "a", "x", many), /^ 30 pictures belong/); assert.equal(most, 2);
+  await p.say("c", "a", "x", "![a](a.png) ![h](hang.png) ![b](b.png)"); assert.equal(hanging.length, 1);
+  hanging.splice(0).forEach(r => r()); await new Promise(r => setTimeout(r, 5)); assert.equal(open, 0);
+  const one = await p.show("c"); assert.deepEqual(one.shots?.map(x => x.name), ["a", "b"]); assert.match(one.text, /couldn't be read in time: “h”/); assert.equal(open, 1);
+  // The second one hangs too. Nothing more is opened, every call still ends, and the words come.
+  for (let i = 0; i < 3; i++) { const began = performance.now(); assert.match(await p.say("c", "a", "x", "![h](hang.png) ![a](a.png)"), /^ Up to 2 pictures belong/); assert.ok(performance.now() - began < 1_000); assert.equal((await p.show("c")).text, PICTURES.slow); assert.equal(open, 2); }
+  hanging.splice(0).forEach(r => r()); await new Promise(r => setTimeout(r, 5)); assert.equal(open, 0); await p.say("c", "a", "x", "![a](a.png)"); assert.equal((await p.show("c")).shots?.length, 1); assert.equal(most, 2);
+});
 test("not too many in one minute", async t => { const s = await setup(t); await s.put("a.png"); await s.p.say("c", "a", "x", "![a](a.png)"); for (let i = 0; i < 6; i++) assert.ok((await s.p.show("c")).shots); assert.equal((await s.p.show("c")).text, PICTURES.fast); s.now += 60_001; assert.ok((await s.p.show("c")).shots); });
 test("a second name of the same file in the folder counts as in it", async t => { const s = await setup(t); await writeFile(join(s.root, "x.png"), png(30, 20)); await link(join(s.root, "x.png"), join(s.folder, "y.png")); await s.p.say("c", "a", "x", "![y](y.png)"); assert.equal((await s.p.show("c")).shots?.length, 1); });
 test("the page loads nothing, and calls nothing but its own size and full screen", async () => {
