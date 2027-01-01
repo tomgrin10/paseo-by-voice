@@ -205,7 +205,7 @@ try {
   check("before it is switched on the app can't ask", /not switched on/.test(await gpt.tool("whats_going_on")));
   await act({ do: "reads", all: true }); const t1 = Date.now(), facts = await gpt.tool("whats_going_on"); check(`what is going on, after ${Date.now() - t1} ms`, /The Assistant itself waits for an OK/.test(facts) && /Not running: 12\./.test(facts) && /only what Paseo itself knows/.test(facts), facts);
   const one = await gpt.tool("how_is", { name: "Price page" }); check("how one is", /^“Price page” .*\n.*“Hello\.”/s.test(one), one);
-  const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /passed to the person's Assistant/.test(passed), passed);
+  const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /^Heard\. The person's Assistant has it, and nothing is done yet/.test(passed), passed);
   // Who had it on before is asked whether answers are recorded too.
   await shot("26-reads-on", ["voice-answers-ask", "voice-reads"]); await pages[0].page.getByTestId("voice-answers-no").click(); check("a press says no", !!await until("it is off", async () => (await view()).answers.on === false));
   await shot("28-answers-off", ["voice-answers"]);
