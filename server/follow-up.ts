@@ -30,6 +30,32 @@ export function followUp(call: CallPlugin, timeoutMs = 2_000): Ask {
   };
 }
 
+/** One thing that waits for the person, as Follow-up gives it (its docs/needs-you.md). `ask` is there only when it can be answered here. */
+export type Listed = { way: "voice" | "assistant" | "computer"; title: string; at: string | null; agentId: string | null; agent: string | null; workspace: string | null;
+  ask?: { ref: string; mark: string; title: string; question: string; options: { letter: string; label: string; consequence?: string }[]; recommend: string | null; /** Why it is a big one. */ big?: string | null; background: string | null; links: number } };
+/** `unknown`: nobody can say whether it was recorded. Everything but `recorded` and that surely wasn't. */
+export type Answered = { result: "recorded" | "gone" | "changed" | "not-by-voice" | "not-vouched" | "other-content" | "no-such-pick" | "no-later" | "old" | "unknown"; until?: string };
+export type Decider = { list(): Promise<Listed[] | "old" | null>; answer(a: { receipt: string; ref: string; mark: string; pick: string; words: string }): Promise<Answered> };
+const RESULTS = ["recorded", "gone", "changed", "not-by-voice", "not-vouched", "other-content", "no-such-pick", "no-later"];
+/**
+ * The second and last door: what can be decided, and one answer. Follow-up asks back whether the person said it (`voice.vouch`). Never through
+ * the call of its own cards: that one takes whoever calls it for the person.
+ */
+export function decider(call: CallPlugin, timeoutMs = 10_000): Decider {
+  return {
+    async list() {
+      const r = await call("follow-up", "follow.spoken-decisions", { v: 1 }, { timeoutMs }); if (r.status === "absent") return "old";
+      const v = r.status === "ok" ? r.value as { v?: unknown; decisions?: unknown } | null : null;
+      return v?.v === 1 && Array.isArray(v.decisions) ? v.decisions as Listed[] : null;
+    },
+    async answer({ receipt, ref, mark, pick, words }) {
+      const r = await call("follow-up", "follow.answer-spoken", { v: 1, receipt, ref, mark, pick, words }, { timeoutMs }); if (r.status === "absent") return { result: "old" };
+      const v = r.status === "ok" ? r.value as Answered | null : null;
+      return v && RESULTS.includes(v.result) ? { result: v.result, ...(typeof v.until === "string" ? { until: v.until } : {}) } : { result: "unknown" };
+    },
+  };
+}
+
 type Client = { connect(): Promise<void>; close(): Promise<void>; invokePluginRpc(plugin: string, method: string, input: unknown): Promise<unknown>; getConnectionState?(): { status: string } };
 const IDLE_MS = 60_000, CONNECT_MS = 10_000;
 /** A connection of our own to this computer's Paseo: a plugin has no other way to ask another one. Opened when it is needed, closed after a minute. Almost the same as in paseo-slack, server/paseo.ts. */

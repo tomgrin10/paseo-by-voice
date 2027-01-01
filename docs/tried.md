@@ -2,6 +2,7 @@
 
 - **ChatGPT and Cloudflare:** in use with the real ones.
 - **Claude:** never tried with the real app. The tests use a stand-in, built after Anthropic's own documentation.
+- **Deciding by voice:** not yet with the real ChatGPT. The tests use stand-ins.
 - **Pictures:** not yet with the real ChatGPT, one of its dots, or Claude. The page was tried in a browser with a stand-in for the app.
 - **Not tried:** a locked phone, a car, and a Cloudflare account that somebody already had.
 

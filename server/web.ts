@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { appPage, BROWSER, cookiesOf, SIGNED_IN, type Answer, type App, type Asked } from "../shared/wire.ts";
 import { CONNECT_MS, PAGE_MS, type Connection, type SignIn } from "./oauth.ts";
 
-export type WebOptions = { signIn: SignIn; /** The address, without a slash at its end. */ address: () => string | null; /** What the page calls the chat. */ chat: () => string | null; /** It may read what all agents write. */ all?: () => boolean; mcp: (message: unknown, who: Connection, call: { id: number }) => Promise<unknown> };
+export type WebOptions = { signIn: SignIn; /** The address, without a slash at its end. */ address: () => string | null; /** What the page calls the chat. */ chat: () => string | null; /** It may read what all agents write. */ all?: () => boolean; /** The person lets it record answers. */ answers?: () => boolean; mcp: (message: unknown, who: Connection, call: { id: number }) => Promise<unknown> };
 
 const cookie = (name: string, value: string, seconds: number) => `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Lax`;
 /** A form of our own page. The browser says so itself; one that says nothing is refused, because every other Worker of the same Cloudflare account counts as the same site. */
@@ -28,7 +28,7 @@ export class Web {
   private readonly o: WebOptions;
   constructor(o: WebOptions) { this.o = o; }
 
-  private what(app: App): string { const chat = this.o.chat(); if (this.o.all?.()) return `<p><b>${app}</b> may read what all your agents in Paseo are doing and what they said last, and talk with one chat of yours${chat ? `: <b>${esc(chat)}</b>` : ""}. All of that text goes to ${app}, and through Cloudflare, and so do pictures it names when you ask to see them. The chat can look up everything it can reach on your computer.</p>`; return `<p><b>${app}</b> may talk with one chat of yours in Paseo${chat ? `: <b>${esc(chat)}</b>` : ""}. What that chat answers goes to ${app}, and so do pictures it names when you ask to see them. The chat can look up everything it can reach on your computer.</p>`; }
+  private what(app: App): string { const chat = this.o.chat(); if (this.o.all?.()) return `<p><b>${app}</b> may read what all your agents in Paseo are doing, what they said last and what they ask you, and talk with one chat of yours${chat ? `: <b>${esc(chat)}</b>` : ""}. ${this.o.answers?.() ? "It can also record your answers to their questions. " : ""}All of that text goes to ${app}, and through Cloudflare, and so do pictures it names when you ask to see them. The chat can look up everything it can reach on your computer.</p>`; return `<p><b>${app}</b> may talk with one chat of yours in Paseo${chat ? `: <b>${esc(chat)}</b>` : ""}. What that chat answers goes to ${app}, and so do pictures it names when you ask to see them. The chat can look up everything it can reach on your computer.</p>`; }
   private numberPage(id: string, app: App, tie: Record<string, string>, wrong?: string): Answer {
     return page(wrong ? 401 : 200, `Connect ${app} to Paseo`, `${this.what(app)}<p>This page wasn't opened from Paseo. Type the number that Paseo shows in Settings, Paseo by voice.</p>${wrong ? `<p class="no">${esc(wrong)}</p>` : ""}<form method="post" action="/authorize"><input type="hidden" name="page" value="${esc(id)}"><input name="number" inputmode="numeric" autocomplete="one-time-code" aria-label="Number" autofocus required><button type="submit">Connect</button></form>`, tie);
   }

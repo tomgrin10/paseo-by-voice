@@ -25,11 +25,11 @@ const flat = (s: string): string => s.replace(/\s+/g, " ").trim();
 const whole = (cut: string, all: string | null): string => all && flat(all).includes(flat(cut).replace(/\s*(?:…|\.\.\.)$/, "")) ? all : cut;
 const QUOTES = /[“”„‟"]/g;
 /** Cleaned like an answer, and cut at a word. */
-function short(s: string, max: number): string {
+export function short(s: string, max: number): string {
   const t = heard(s).text.replace(QUOTES, "'");
   return t.length <= max ? t : `${t.slice(0, max).replace(/\s+\S*$/, "")}…`;
 }
-const name = (s: string): string => `“${short(s, NAME).replace(/[.:;,]$/, "") || "without a name"}”`;
+export const name = (s: string): string => `“${short(s, NAME).replace(/[.:;,]$/, "") || "without a name"}”`;
 const line = (s: string | null): string => { const t = s ? short(s, LINE) : ""; return t ? `: “${t}”` : ""; };
 const called = (a: Known): string => {
   const where = [a.workspace && sameWords(a.workspace) !== sameWords(a.title) ? `workspace ${name(a.workspace)}` : null, a.project ? `project ${name(a.project.name)}` : null].filter(Boolean).join(", ");
@@ -54,6 +54,11 @@ export class Facts {
   constructor(o: FactsOptions) { this.o = o; this.now = o.now ?? Date.now; }
   /** Looked at when something goes out, not only when it was read. */
   private may(a: Known): boolean { const out = this.o.leftOut(); return a.id !== this.o.chosen() && (!out.length || !!a.project && !out.includes(a.project.id)); }
+  /** For one question of an agent: may the app hear of it, and in which project it is. Read anew. The chosen chat's own words reach the app anyway. */
+  async whose(): Promise<(agent: string | null) => { project: string | null } | null> {
+    const of = new Map((await this.list()).map(a => [a.id, a.project]));
+    return agent => { const out = this.o.leftOut(), project = agent ? of.get(agent) ?? null : null; return !out.length || !!agent && agent === this.o.chosen() || !!project && !out.includes(project.id) ? { project: project?.name ?? null } : null; };
+  }
   /** Null once the time is up. */
   private within<T>(p: Promise<T>, times = 1): Promise<T | null> {
     let t: ReturnType<typeof setTimeout>;

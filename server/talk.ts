@@ -36,7 +36,9 @@ type Given = { agent: string | null } & Omit<Heard, "at">;
  * One call in numbers, to see where time goes. `at`: when it came. The others are milliseconds after that: Paseo had taken the
  * words, Paseo said that the turn is over, the reply was ready, the relay confirmed it (`ok`) or didn't. `answers`: how many it brought.
  */
-export type Times = { at: number; tool: "tell" | "hear" | "all" | "one" | "pictures" | /** It fetched the page that shows them. */ "page"; /** What the app said it is, when it came last on this connection: its name and version. */ by?: string; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
+/** Calls that don't talk with the chosen chat. */
+export type Looks = "all" | "one" | "next" | "decide" | "pictures";
+export type Times = { at: number; tool: "tell" | "hear" | Looks | /** It fetched the page that shows them. */ "page"; /** What the app said it is, when it came last on this connection: its name and version. */ by?: string; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
 const TIMES = 100;
 export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** The person's spoken words count like typed ones. */ counts?: () => boolean; /** Called before one that counts is sent. */ onCounts?: (m: { id: string; agent: string; connection: string; text: string; heard: Heard | null }) => Promise<void>; /** What is said beside an answer that names pictures. */ pictures?: (connection: string, agent: string, about: string, answer: string) => Promise<string>; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
 export type Reply = { text: string; error?: true; /** Pictures that go along (server/pictures.ts). */ shots?: Shot[] };
@@ -157,7 +159,7 @@ export class Talk {
   }
 
   /** A call that only looks something up. The app goes on, so it heard what it was told before. */
-  read(tool: "all" | "one" | "pictures", connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> { return this.timed(tool, connection, call, async () => { await this.load(); this.tidy(); this.goesOn(connection); return run(); }); }
+  read(tool: Looks, connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> { return this.timed(tool, connection, call, async () => { await this.load(); this.tidy(); this.goesOn(connection); return run(); }); }
   /** An answer is there that this connection hasn't heard. */
   waits(connection: string): boolean { return this.of(connection).some(s => s.over); }
   tell(connection: string, app: App, words: string, call: number): Promise<Reply> { return this.timed("tell", connection, call, () => this.say(connection, app, words, call)); }

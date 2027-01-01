@@ -13,6 +13,7 @@ export const view = z.object({
   connections: z.array(z.object({ id: z.string(), app, at: z.number(), used: z.number() })),
   /** Whether the app may read what every agent does and said last, and which projects it never hears of. */ reads: z.object({ all: z.boolean(), out: z.array(z.object({ id: z.string(), name: z.string() })) }),
   /** What the person says counts like what they type. Null: they weren't asked yet, so it doesn't. */ counts: z.boolean().nullable(),
+  /** Their answers to all agents' questions are recorded. Null: they weren't asked yet, so they aren't. `by`: the agent that passed their yes on. */ answers: z.object({ on: z.boolean().nullable(), by: z.object({ name: z.string(), at: z.number() }).nullable() }),
   /** A connection that ended without the person: shown until they read it. */ ended: z.object({ app, why: z.enum(["code", "stolen"]), at: z.number() }).nullable(),
 });
 export type View = z.infer<typeof view>;
@@ -26,7 +27,8 @@ export const actInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("kept"), yes: z.boolean() }),
   z.object({ do: z.literal("cancel") }),
   z.object({ do: z.literal("disconnect"), id: z.string().max(40) }),
-  /** What all agents write goes to the app from then on. */ z.object({ do: z.literal("reads"), all: z.boolean() }),
+  /** What all agents write goes to the app from then on. */ z.object({ do: z.literal("reads"), all: z.boolean(), /** They read that their answers are recorded too. */ answers: z.boolean().optional() }),
+  z.object({ do: z.literal("answers"), on: z.boolean() }),
   z.object({ do: z.literal("counts"), on: z.boolean() }),
   z.object({ do: z.literal("leave-out"), id: z.string().min(1).max(1_000), name: z.string().max(200), out: z.boolean() }),
   z.object({ do: z.literal("here") }),
