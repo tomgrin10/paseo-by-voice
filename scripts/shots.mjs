@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assistant, browser as cookies, pageOf } from "../tests/support/app.ts";
+import { png } from "../tests/support/png.ts";
 import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "../tests/support/fake-cloudflare.ts";
 
 const exec = promisify(execFile), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -26,7 +27,7 @@ const paseo = realpathSync(process.env.PATH.split(delimiter).map(d => join(d, "p
 const cf = await fakeCloudflare();
 const LONG = "Compare the three offers for the new shop sign and tell me the best one";
 await fs.writeFile(script, JSON.stringify({
-  "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
+  "Show me the shop": ["The shop is ready.\n\n![The shop](shots/shop.png)\n![The cart](shots/cart.png)\n![Outside](/etc/outside.png)"], "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
   [LONG]: [{ wait: go2 }, "Take the second one. It costs forty more than the cheapest, but they put it up themselves, and it has the longest warranty."],
   "Good, and merge the price page": ["I'll keep the price page ready, and it waits for your press in Paseo."],
   "Touch the site": [{ ask: true }, "Done."],
@@ -182,12 +183,17 @@ try {
   for (const [n, html] of web.entries()) if (n !== 1 || web.length === 2) for (const { name, page, scale } of pages) { await page.setContent(html, { waitUntil: "load" }).catch(() => undefined); await page.screenshot({ path: join(out, `16-page-${n ? "number" : "allow"}-${name}.png`) }); results.push({ shot: `16-page-${n ? "number" : "allow"}-${name}`, ok: true, boxes: [], scale }); }
   // Talking.
   const short = await gpt.tell("What needs me today?"); check("a short question comes back with the chat's own answer", /Two things\. The price page waits/.test(short), short);
+  // Pictures: how many there are comes with the words, and they come only when they are asked for.
+  await fs.mkdir(join(dir, "shots")); await fs.writeFile(join(dir, "shots", "shop.png"), png(1800, 1100)); await fs.writeFile(join(dir, "shots", "cart.png"), png(390, 300));
+  const named = await gpt.tell("Show me the shop"); check("an answer says how many pictures belong to it", /The shop is ready.*2 pictures belong to it, and none was sent/.test(named), named);
+  const t3 = Date.now(), got = (await gpt.rpc("tools/call", { name: "show_pictures", arguments: {} })).body.result, mine = got._meta?.["paseo-by-voice/pictures"] ?? []; check(`both pictures come when they are asked for, after ${Date.now() - t3} ms, and nothing from outside the folder`, mine.map(p => `${p.name} ${p.mime}`).join() === "The shop image/jpeg,The cart image/png" && got.content.length === 3 && /NOT handed over, because .*“Outside”/.test(got.content[0].text), got.content[0].text);
+  check("and the chat shows that they went out", !!await until("the row", async () => JSON.stringify(await client.fetchAgentTimeline(chat, { direction: "tail", limit: 20 })).includes('"what":"pictures"')));
   const t0 = Date.now(), working = await gpt.tell(LONG); check(`long work: told that it runs, after ${Math.round((Date.now() - t0) / 1000)} s`, /^Delivered\. Paseo is working/.test(working) && Date.now() - t0 < 45_000, working);
   const hearing = gpt.hear(); await sleep(500); await fs.writeFile(go2, ""); const later = await hearing; check("and the answer comes as soon as it is there", /Take the second one/.test(later), later);
   const merge = await gpt.tell("Good, and merge the price page"); check("an order to merge arrives with our words around it", /waits for your press/.test(merge) && /never a permission/.test((await fs.readFile(join(root, "echo.log"), "utf8"))), merge);
   const ws = (await client.fetchAgent(chat)).agent.workspaceId, chatUrl = `http://127.0.0.1:${port}/h/srv_voiceshots/workspace/${ws}?open=agent:${chat}`;
   await fetch(`http://127.0.0.1:${port}/`); await Promise.all(pages.map(async ({ page }) => { await page.goto(`http://127.0.0.1:${port}/`); const skip = page.getByText("Skip setup").filter({ visible: true }).first(); if (await skip.waitFor({ timeout: 15_000 }).then(() => true, () => false)) { await skip.click(); await skip.waitFor({ state: "hidden" }); } }));
-  await shot("17-chat", ["voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
+  await shot("17-chat", ["voice-pictures", "voice-said", "voice-passed"], undefined, chatUrl, "voice-said");
   await shot("18-chat-what-the-agent-got", ["voice-raw"], (page) => page.getByRole("button", { name: "Show what the agent got" }).filter({ visible: true }).first().click(), chatUrl, "voice-said");
   // Whether spoken words count: asked once, and nothing counts before.
   check("nobody was asked yet, so nothing counts", (await view()).counts === null);

@@ -3,7 +3,7 @@
     You -> ChatGPT or Claude -> relay (your Cloudflare account) -> plugin -> one chat
         <-                   <-                                 <-        <-
 
-Decisions are made only in the plugin, on the person's computer. The app gets two tools (and two more that only read, see "All my agents"), and none has a field for a chat, a computer or a command:
+Decisions are made only in the plugin, on the person's computer. The app gets two tools, one that shows pictures (see "Pictures"), and two more that only read (see "All my agents"), and none has a field for a chat, a computer or a command:
 
 - `tell_paseo { words }` passes on what the person said.
 - `hear_from_paseo {}` waits for an answer. It only reads.
@@ -31,7 +31,7 @@ Decided on 30 December 2026, after the first real use: a person who drives can't
 
 - **It says what the app was given, not what it said aloud.** The app may shorten it, leave out a part or say nothing at all.
 - `answers` are those of the asked agent: the turn, and every row of the chat the answer is made of, with the time Paseo had for it when we read it. `whole` is false when it was cut or something was left out: links, code, a table, an id, something in `<…>`, struck-out text, the numbers of a list, letters nobody sees. Of a link with words the app gets the words, and that is whole, unless the address has a number that the words don't have.
-- `other`: there was something else in it too: what all agents do (`whats_going_on`, `how_is`), an answer that is only in Paseo, a question that is answered in Paseo, an error, another chat's answer, the offer of another answer that waits, or an answer older than an hour. A short "yes" is then asked once more, and that is the right side to be wrong on.
+- `other`: there was something else in it too: what all agents do (`whats_going_on`, `how_is`), an answer that is only in Paseo, a question that is answered in Paseo, an error, another chat's answer, the offer of another answer that waits, the word that pictures belong to the answer (the app may ask whether the person wants to see them), or an answer older than an hour. A short "yes" is then asked once more, and that is the right side to be wrong on.
 - **Everything since the person spoke last belongs together**, because a "yes" can be about any of it. While the app may read all agents, the person can ask it something without us knowing, so there a pause of a minute ends it too. `at` is when the relay confirmed the last of it. A reply that only says how far it is ("passed on", "still working", "nothing is waiting") brings nothing and changes nothing.
 - Null: nothing was given in the ten minutes before, or it isn't known: after a restart, after another chat was chosen, when a reply was on its way or got lost, when the line broke, and for words that were said a second time because Paseo hadn't taken them. Missing: a version before 0.1.0-beta.6.
 - **Known limits.** The relay says that it passed an answer on, but not whether the app still listened: one that had given up never got it. How long ChatGPT and Claude wait wasn't measured. When the relay itself turns a request away because there were too many, we don't hear of it. And one connection can have several conversations, on the phone and on the computer: what was given in one can be taken for the other within the ten minutes. An app that fetches an answer and passes on new words before it says that answer aloud has two to say: only the second is named.
@@ -127,6 +127,30 @@ With "All my agents" on, the person can go through the questions of their agents
 - The agent that asked may act on it as on any answer, with what it may do anyway.
 - What was asked in pictures, or behind a link, can only be seen in Paseo. The app is told how many links there are.
 - Tickets are only in memory. After a restart the question is read out again.
+
+## Pictures
+An answer can name pictures, like screenshots an agent made. The words come first and say how many there are. The pictures leave this computer only when the app calls `show_pictures { from? }`, which it is told to do only when the person asks to see them.
+
+- **Only what the last answer names:** the last one with pictures that this connection was told, by the chosen chat or by `how_is`, for an hour. They are written as a picture, a link, `a path in code marks`, or a path on a line of its own. The app can't name a file. `from` is only a number.
+- **Only from the folder where that agent works, or the system's temporary folder,** where agents often put screenshots. Every link in the path is followed first. Whose a file in the temporary folder is, nobody can tell. So once any project is left out, only one part of it counts: the one Claude Code names after the folder where that agent works (`/tmp/claude-<user>/<folder with dashes>`), and not if a left-out folder gives the same name. A web address is never fetched. Nothing of a left-out project goes out, nor from any folder of such a project: where its agents work, also those that another agent started, the copy of the project they are in, and the project that copy is of. That is looked at again right before they go.
+- **Real pictures only.** The first bytes say what it is: PNG, JPEG or WebP. Only the parts that are needed to draw it go on, each as long as it has to be, and a PNG is packed anew. So the place a photo was taken, comments, a small picture from before a crop, a colour profile and anything after the end stay here. Without its profile a photo's colours can look a little different. A file with more than 20,000 parts, or one that claims a huge size, doesn't go out.
+- **Small enough.** One reply has 900,000 letters of pictures at most, because the relay takes a megabyte in one go. A large PNG becomes a JPEG of 1,600 dots on its long side or less. There is no way here to make a large JPEG or WebP smaller, so those are named as not handed over. What didn't fit comes with `from`.
+- **How it gets there:** ChatGPT mostly shows no plain picture of a tool, so the tool has a page of its own (`server/picture-page.ts`, "MCP Apps"). The page gets the pictures in `_meta`, loads nothing from anywhere and calls nothing but its own size and full screen. Beside the words they stand as plain pictures too, as far as there is room for both, so that a model that can see them can talk about them. Claude gets them only there, and the page reads them from there.
+- **Nobody can know whether the person sees them.** So the reply never says that they were sent or shown. It says where they are in Paseo.
+- **The chat shows it.** Nobody can check that the person asked, so the chat the pictures came from gets a row each time: "2 pictures handed to ChatGPT".
+- One call at a time for everybody, and each has 12 seconds. A second one waits that long at most, because the relay gives up after 50. One picture is waited for 3 seconds. On a network drive that hangs, a read can't be stopped and keeps one of the four threads Node has for files. So only two are ever open, also while an answer's pictures are counted. While both hang, no picture goes out, also from another drive, until the drive answers or Paseo starts again.
+- At most six such calls a minute. Names and paths are only in memory.
+- `times.json` keeps with a call what the app said it is, its name and version, and when it fetched the page.
+
+**Known limits.**
+- With no project left out, an answer can name a picture that another agent put in the temporary folder, and it can go out.
+- A picture anywhere else can't go out. The answer says that it is only in Paseo.
+- A hidden order in a text could make the app ask for the pictures without the person. They go only to the person's own conversation, where the text that names them went already.
+- What is in a picture isn't looked at. A screenshot can show a key or a name.
+- A left-out project that has no agent in Paseo, or only archived ones, has no folder known here. Its files are kept back only if they aren't in the asked agent's folder.
+- Something hidden on purpose inside the packed data of a JPEG or WebP isn't found.
+- An agent can have a link with two names to one file (a hard link) in its folder. That counts as in the folder.
+- One connection can have several conversations, and the last answer of any of them counts.
 
 ## Who may change what
 Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is one agent tool, which only turns on that answers are recorded ("Deciding"). None can return a code, a link or the address.

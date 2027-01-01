@@ -37,15 +37,15 @@ function Spoken({ item: { data: d }, theme, layout }: PluginTimelineItemProps<z.
   </View>;
 }
 
-const SAYS: Record<Row["what"], (app: string) => string> = {
-  passed: a => `Passed to ${a}`, connected: a => `${a} can talk with this chat now`, disconnected: a => `${a} was disconnected`,
+const SAYS: Record<Row["what"], (app: string, count?: number) => string> = {
+  pictures: (a, n = 1) => `${n} picture${n === 1 ? "" : "s"} handed to ${a}`, passed: a => `Passed to ${a}`, connected: a => `${a} can talk with this chat now`, disconnected: a => `${a} was disconnected`,
   refused: a => `A connection from ${a} was ended: it said the wrong digits five times`, stolen: a => `${a} was disconnected: one of its keys was used twice, so somebody may have copied it`,
 };
 function Line({ item: { data: r }, theme }: PluginTimelineItemProps<Row>) {
   const { c, meta } = look(theme), bad = r.what === "refused" || r.what === "stolen";
   return <View testID={`voice-${r.what}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, marginVertical: 6 }}>
-    <View style={{ paddingTop: 3 }}><Icon name={bad ? "TriangleAlert" : "Mic"} size={12} color={bad ? c.statusDanger : c.foregroundMuted} /></View>
-    <Text style={[meta, { flexShrink: 1 }, bad ? { color: c.foreground } : null]}>{`${SAYS[r.what](r.app)} \u00b7 ${timeOf(r.at)}`}</Text>
+    <View style={{ paddingTop: 3 }}><Icon name={bad ? "TriangleAlert" : r.what === "pictures" ? "Image" : "Mic"} size={12} color={bad ? c.statusDanger : c.foregroundMuted} /></View>
+    <Text style={[meta, { flexShrink: 1 }, bad ? { color: c.foreground } : null]}>{`${SAYS[r.what](r.app, r.count)} \u00b7 ${timeOf(r.at)}`}</Text>
   </View>;
 }
 

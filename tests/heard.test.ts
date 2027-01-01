@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { Pictures } from "../server/pictures.ts";
 import { Talk } from "../server/talk.ts";
 import { turnsOf, type Row, type Turn } from "../server/turns.ts";
 import { Vouch } from "../server/vouch.ts";
 import { heard } from "../server/words.ts";
 import { heard as shape } from "../shared/contract.ts";
 import { fakeChats } from "./support/chat.ts";
+import { png } from "./support/png.ts";
 import { until } from "./support/until.ts";
 
 /** What a "yes" can be about: what the app was given last before it. */
@@ -16,8 +18,9 @@ const START = Date.parse("2026-03-04T09:00:00Z");
 async function setup(t: TestContext, quick = true, holdMs = 0) {
   const folder = await mkdtemp(join(tmpdir(), "voice-heard-")), file = join(folder, "spoken.json"), chat = fakeChats(["assistant", "other"]), x = chat.x; /** It stands still, so nothing may wait for it. */ let now = START, call = 0, chosen = "assistant";
   const vouch = new Vouch({ file, now: () => now });
-  const make = () => new Talk({ file: join(folder, "waiting.json"), chats: chat.chats, chosen: () => chosen, holdMs, now: () => now, quick: () => quick, counts: () => true, onCounts: m => vouch.note(m) });
-  const s = { x, file, talk: make(), restart: () => { s.talk = make(); }, later: (ms: number) => { now += ms; }, choose: async (id: string) => { chosen = id; await s.talk.drop(null); },
+  const at = { title: "Assistant", folder, out: [], left: false }, pictures = new Pictures({ where: async () => at, folder: async () => at, temp: [], now: () => now });
+  const make = () => new Talk({ pictures: (...a) => pictures.say(...a), file: join(folder, "waiting.json"), chats: chat.chats, chosen: () => chosen, holdMs, now: () => now, quick: () => quick, counts: () => true, onCounts: m => vouch.note(m) });
+  const s = { x, file, folder, talk: make(), restart: () => { s.talk = make(); }, later: (ms: number) => { now += ms; }, choose: async (id: string) => { chosen = id; await s.talk.drop(null); },
     /** A call whose reply isn't confirmed yet. */
     open: async (what: "hear" | "all", who = "a") => { const id = ++call; if (what === "hear") await s.talk.hear(who, id); else await s.talk.read("all", who, id, async () => ({ text: "Export waits for the person." })); return (ok = true) => s.talk.sent(id, ok); },
     hear: async (who = "a", ok = true) => (await s.open("hear", who))(ok), all: async (who = "a") => (await s.open("all", who))(),
@@ -68,6 +71,14 @@ test("an answer without its text is something else, and one that was cut or left
   const { s } = await asked(t), of = async (text: string | null, how?: "failed") => { const a = await s.answer(text, how); await s.hear(); s.later(20_000); const h = (await s.yes(`Yes ${text?.length} ${how}`))!; return h.answers.length ? [h.answers[0]!.turn === a.turn, h.answers[0]!.whole, h.other] : h.other; };
   await s.say("Go"); assert.equal(await of(null), true); assert.equal(await of("Half of", "failed"), true);
   assert.deepEqual(await of("All is well. ".repeat(100)), [true, false, false]); assert.deepEqual(await of("Shall I run it? ```rm x```"), [true, false, false]); assert.deepEqual(await of("Shall I merge [number 12](https://example.com/12)?"), [true, true, false]);
+});
+test("an answer that names pictures: the yes can be about seeing them", async t => {
+  for (const quick of [true, false]) for (const [answer, other] of [["Shall I merge the price page? It is in `shop.png`.", true], ["Shall I merge the price page?\nshop.png", true], ["Shall I merge the price page? It is in `gone.png`.", true], ["Shall I merge the price page?", false]] as const) {
+    const s = await setup(t, quick); await writeFile(join(s.folder, "shop.png"), png(30, 20)); await s.say("How is it?"); const a = await s.answer(answer); s.later(30_000); await s.hear(); s.later(30_000);
+    const h = (await s.yes())!; assert.deepEqual([h.other, h.answers.map(x => x.turn)], [other, [a.turn]], `${quick} ${answer}`);
+  }
+  // Said once more, the offer is in it again.
+  const s = await setup(t); await writeFile(join(s.folder, "shop.png"), png(30, 20)); await s.say("How is it?"); await s.answer("Shall I merge it? It is in `shop.png`."); await s.hear(); s.later(8 * 60_000); await s.hear(); s.later(4 * 60_000); assert.equal((await s.yes())!.other, true);
 });
 test("another chat is chosen: what the one before said is never its own", async t => {
   const { s } = await asked(t); await s.choose("other"); assert.equal(await s.yes(), null);

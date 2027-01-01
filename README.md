@@ -101,12 +101,15 @@ You can change your answer at any time. When Paseo itself asks whether an agent 
 ## Who can read it
 
 - **OpenAI or Anthropic** hears you and gets what the chat answers. If you let the app read about all your agents, it also gets their names, what they do and what they said last. The chat you picked can look up everything it can reach on your computer, and may speak of projects you left out. The app can also hear the answer to something you typed there at the same time.
+- **Pictures** that an answer names, like screenshots an agent made, can go to OpenAI or Anthropic too, with their names, and through Cloudflare. The app is told to fetch them only when you ask to see them, but nobody can check that. So the chat they came from shows a line each time, like "2 pictures handed to ChatGPT".
+  - Only pictures from the folder where that agent works, or from your computer's temporary folder, can go out. Nothing goes out from a project you left out, as long as an agent of it is in Paseo.
+  - The plugin doesn't check what is in a picture. A screenshot can show a key or a name.
 - **Cloudflare** passes it on, in your own account, and the program there keeps none of it. Whoever controls that account could read along and speak in your name.
-- **On your disk** the plugin keeps nothing that was said: only times, ids, marks by which it knows its own messages for 30 days, and the names of projects you left out.
+- **On your disk** the plugin keeps nothing that was said: only times, ids, marks by which it knows its own messages for 30 days, the names of projects you left out, the name and version of the app that asked, and when it loaded the small page that shows pictures. No picture and no name of one is kept.
 
 ## Good to know
 
-- It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude. A locked phone and a car weren't tried either. How agents take spoken orders, also planted ones, was tried with Claude Opus 5.6 only: [what was tried](docs/tried.md).
+- It is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude. A locked phone and a car weren't tried either. How agents take spoken orders, also planted ones, was tried with Claude Opus 5.6 only. Handing over pictures was tried with stand-ins, so they may not show up in the app. You always find them in Paseo, in the chat that named them: [what was tried](docs/tried.md).
 - If the connection breaks on the way, you hear that nobody knows whether your words arrived. Saying them again doesn't carry them out twice, except when the app gave up just as the answer came.
 - Somebody who knows your address can't reach the chat, but can use up the day's free requests at Cloudflare. Then it works again the next day.
 - To remove it, press **Remove** in Settings under Your address. It leads you through ChatGPT, Claude and Cloudflare.
