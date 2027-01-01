@@ -96,11 +96,13 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 An answer can name pictures, like screenshots an agent made. The words come first and say how many there are. The pictures leave this computer only when the app calls `show_pictures { from? }`, which it is told to do only when the person asks to see them.
 
 - **Only what the last answer names:** the last one with pictures that this connection was told, by the chosen chat or by `how_is`, for an hour. They are written as a picture, a link, `a path in code marks`, or a path on a line of its own. The app can't name a file. `from` is only a number.
-- **Only from the folder where that agent works, or the system's temporary folder,** where agents often put screenshots. Every link in the path is followed first. Whose a file in the temporary folder is, nobody can tell. So once any project is left out, only one part of it counts: the one Claude Code names after the folder where that agent works (`/tmp/claude-<user>/<folder with dashes>`), and not if a left-out folder gives the same name. A web address is never fetched. Nothing of a left-out project goes out, nor from a folder where an agent of such a project works, also when the chosen chat works above it. That is looked at again right before they go.
-- **Real pictures only.** The first bytes say what it is: PNG, JPEG or WebP. What isn't the picture is taken out: the place a photo was taken, comments, anything after its end.
+- **Only from the folder where that agent works, or the system's temporary folder,** where agents often put screenshots. Every link in the path is followed first. Whose a file in the temporary folder is, nobody can tell. So once any project is left out, only one part of it counts: the one Claude Code names after the folder where that agent works (`/tmp/claude-<user>/<folder with dashes>`), and not if a left-out folder gives the same name. A web address is never fetched. Nothing of a left-out project goes out, nor from any folder of such a project: where its agents work, also those that another agent started, the copy of the project they are in, and the project that copy is of. That is looked at again right before they go.
+- **Real pictures only.** The first bytes say what it is: PNG, JPEG or WebP. Only the parts that are needed to draw it go on, each as long as it has to be, and a PNG is packed anew. So the place a photo was taken, comments, a small picture from before a crop, a colour profile and anything after the end stay here. Without its profile a photo's colours can look a little different. A file with more than 20,000 parts, or one that claims a huge size, doesn't go out.
 - **Small enough.** One reply has 900,000 letters of pictures at most, because the relay takes a megabyte in one go. A large PNG becomes a JPEG of 1,600 dots on its long side or less. There is no way here to make a large JPEG or WebP smaller, so those are named as not handed over. What didn't fit comes with `from`.
 - **How it gets there:** ChatGPT mostly shows no plain picture of a tool, so the tool has a page of its own (`server/picture-page.ts`, "MCP Apps"). The page gets the pictures in `_meta`, loads nothing from anywhere and calls nothing but its own size and full screen. Beside the words they stand as plain pictures too, as far as there is room for both, so that a model that can see them can talk about them. Claude gets them only there, and the page reads them from there.
 - **Nobody can know whether the person sees them.** So the reply never says that they were sent or shown. It says where they are in Paseo.
+- **The chat shows it.** Nobody can check that the person asked, so the chat the pictures came from gets a row each time: "2 pictures handed to ChatGPT".
+- One call at a time for everybody, and each has 12 seconds. A second one waits that long at most, because the relay gives up after 50.
 - At most six such calls a minute. Names and paths are only in memory.
 - `times.json` keeps with a call what the app said it is, its name and version, and when it fetched the page.
 
@@ -109,7 +111,8 @@ An answer can name pictures, like screenshots an agent made. The words come firs
 - A picture anywhere else can't go out. The answer says that it is only in Paseo.
 - A hidden order in a text could make the app ask for the pictures without the person. They go only to the person's own conversation, where the text that names them went already.
 - What is in a picture isn't looked at. A screenshot can show a key or a name.
-- A left-out project without any agent in Paseo has no folder known here. Its files are kept back only if they aren't in the asked agent's folder.
+- A left-out project that has no agent in Paseo, or only archived ones, has no folder known here. Its files are kept back only if they aren't in the asked agent's folder.
+- Something hidden on purpose inside the packed data of a JPEG or WebP isn't found.
 - An agent can have a link with two names to one file (a hard link) in its folder. That counts as in the folder.
 - One connection can have several conversations, and the last answer of any of them counts.
 

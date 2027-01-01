@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Act, Heard, Row, View } from "../shared/contract.ts";
 import type { App } from "../shared/wire.ts";
@@ -30,7 +31,9 @@ export class Service {
     this.o = o; this.now = o.now ?? Date.now;
     this.address = new Address({ directory: o.directory, base: o.cloudflare, open: o.open, now: o.now, goneMs: o.goneMs, onUp: () => void this.follow().catch(e => o.log?.(`the line couldn't begin: ${(e as Error).name}`)), line: () => this.line.state === "off" ? null : { state: this.line.state, since: this.since, anew: () => this.line.anew() } });
     this.vouch = new Vouch({ file: join(o.directory, "spoken.json"), now: o.now, log: o.log });
-    this.pictures = new Pictures({ where: id => this.where(id), folder: async id => { const folder = (await o.chats.get(id))?.folder; return folder ? { folder, left: this.reads.out.length > 0 } : null; }, now: o.now, log: o.log });
+    this.pictures = new Pictures({ where: id => this.where(id), folder: async id => { const folder = (await o.chats.get(id))?.folder; return folder ? { folder, left: this.reads.out.length > 0 } : null; }, now: o.now, log: o.log,
+      // Nobody can check that the person asked. So the chat shows afterwards that it happened.
+      onShown: (agent, connection, count) => { const c = this.signIn.connections().find(c => c.id === connection); if (c) this.row(agent, `voice-pictures-${randomUUID()}`, { what: "pictures", app: c.app, at: this.now(), count }); } });
     this.talk = new Talk({ pictures: (connection, agent, about, answer) => this.pictures.say(connection, agent, about, answer), file: join(o.directory, "waiting.json"), times: join(o.directory, "times.json"), chats: o.chats, chosen: () => this.settings.chat, quick: () => this.reads.all, counts: () => this.counts, onCounts: m => this.vouch.note(m), now: o.now, holdMs: o.holdMs, log: o.log, onPassed: (agent, app, ids) => this.row(agent, `voice-${ids[0]}`, { what: "passed", app, at: this.now() }) });
     this.facts = new Facts({ ask: o.ask, paseo: o.paseo, chosen: () => this.settings.chat, leftOut: () => this.reads.out.map(p => p.id), now: o.now, log: o.log });
     this.line = new Line({ // What it changed is on disk before the app hears of it.
@@ -55,10 +58,10 @@ export class Service {
   /** Where an agent works whose pictures may go out now. An agent whose project isn't known is left out as soon as any is. */
   private async where(id: string): Promise<Where | null> {
     const chosen = this.settings.chat === id, { out, all } = this.reads; if (!chosen && !all) return null;
-    const agents = chosen && !out.length ? [] : await this.o.paseo.agents(), me = agents.find(a => a.id === id), left = new Set(out.map(p => p.id));
+    const [agents, folders] = await Promise.all([chosen && !out.length ? [] : this.o.paseo.agents(), out.length ? this.o.paseo.folders() : []]), me = agents.find(a => a.id === id), left = new Set(out.map(p => p.id));
     if (!chosen && !me || out.length && (!me?.project || left.has(me.project.id))) return null;
     const chat = await this.o.chats.get(id);
-    return chat?.folder ? { title: chat.title, folder: chat.folder, left: out.length > 0, out: agents.flatMap(a => a.project && left.has(a.project.id) && a.folder ? [a.folder] : []) } : null;
+    return chat?.folder ? { title: chat.title, folder: chat.folder, left: out.length > 0, out: folders.flatMap(f => f.project !== null && left.has(f.project) ? f.folders : []) } : null;
   }
   start(): Promise<void> {
     return this.started ??= (async () => {

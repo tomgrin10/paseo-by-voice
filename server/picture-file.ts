@@ -1,5 +1,5 @@
 import { promisify } from "node:util";
-import { inflate } from "node:zlib";
+import { deflate, inflate } from "node:zlib";
 
 /**
  * A picture for a phone, from a file's bytes (docs/design.md, "Pictures"). Nothing is installed with this plugin, so what it needs of
@@ -9,7 +9,7 @@ import { inflate } from "node:zlib";
 export type Small = { mime: "image/png" | "image/jpeg" | "image/webp"; data: Buffer };
 type Chunk = { type: string; data: Buffer };
 /** More isn't opened up: a file of a few bytes can claim any size. */
-const MAX_RAW = 80 * 1024 * 1024, MAX_SIDE = 20_000;
+const MAX_RAW = 80 * 1024 * 1024, MAX_SIDE = 20_000, /** And a file of very many tiny parts isn't looked through: each would take memory. */ MAX_PARTS = 20_000;
 /** The long side and the quality, from the best to the smallest that can still be read. */
 const STEPS = [[1600, 80], [1600, 62], [1200, 62], [900, 50]] as const;
 const LONG = STEPS[0][0];
@@ -26,36 +26,58 @@ export async function small(file: Buffer, max: number): Promise<Small | "large" 
   const kind = kindOf(file);
   if (kind === "image/png") return png(file, max);
   const data = kind === "image/jpeg" ? bareJpeg(file) : kind === "image/webp" ? bareWebp(file) : null;
-  return !kind || !data ? null : data.length <= max ? { mime: kind, data } : "large";
+  return !kind || !data ? null : data === "large" || data.length > max ? "large" : { mime: kind, data };
 }
+/** What a phone would have to unpack. */
+const tooWide = (w: number, h: number): boolean => w > MAX_SIDE || h > MAX_SIDE || w * h * 3 > MAX_RAW;
 
 // PNG
-const KEEP = new Set(["IHDR", "PLTE", "tRNS", "IDAT", "sRGB", "gAMA", "IEND"]), CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-function chunksOf(b: Buffer): { all: Chunk[]; bare: Buffer } | null {
-  const all: Chunk[] = [], parts: Buffer[] = [PNG];
-  for (let at = 8; at + 12 <= b.length;) {
+const KEEP = new Set(["IHDR", "PLTE", "tRNS", "IDAT", "sRGB", "gAMA"]), CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const CRC = Int32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; return c; });
+function chunkOf(type: string, data: Buffer): Buffer {
+  const b = Buffer.alloc(data.length + 12); b.writeUInt32BE(data.length); b.write(type, 4, "latin1"); data.copy(b, 8);
+  let c = -1; for (let n = 4; n < data.length + 8; n++) c = CRC[(c ^ b[n]!) & 255]! ^ c >>> 8;
+  b.writeInt32BE(~c, data.length + 8); return b;
+}
+/** The parts that belong to the picture, each only if it is as long as it has to be: text can hide in any other. */
+function chunksOf(b: Buffer): Chunk[] | null {
+  const all: Chunk[] = []; let color = 0, colours = 0;
+  for (let at = 8, n = 0; at + 12 <= b.length && n < MAX_PARTS; n++) {
     const size = b.readUInt32BE(at), type = b.toString("latin1", at + 4, at + 8), end = at + 12 + size;
     if (end > b.length) return null;
-    if (KEEP.has(type)) { all.push({ type, data: b.subarray(at + 8, end - 4) }); parts.push(b.subarray(at, end)); }
-    if (type === "IEND") return all[0]?.type === "IHDR" && all[0].data.length === 13 && all.some(c => c.type === "IDAT") ? { all, bare: Buffer.concat(parts) } : null;
+    const data = b.subarray(at + 8, end - 4);
+    if (!n) { if (type !== "IHDR" || size !== 13) return null; color = data[9]!; }
+    if (type === "IEND") return all.some(c => c.type === "IDAT") ? all : null;
+    if (type === "PLTE") colours = size / 3;
+    const fits = type === "IHDR" ? !n : type === "PLTE" ? color === 3 && size % 3 === 0 && size <= 768 : type === "tRNS" ? color === 3 ? size <= colours : size === (color === 0 ? 2 : color === 2 ? 6 : -1) : type === "sRGB" ? size === 1 : type === "gAMA" ? size === 4 : true;
+    if (KEEP.has(type) && fits && (type === "IDAT" || !all.some(c => c.type === type))) all.push({ type, data });
     at = end;
   }
   return null;
 }
+/** How many bytes the unpacked rows have. A woven one (Adam7) is seven small pictures. */
+function rawOf(w: number, h: number, bits: number, woven: boolean): number {
+  const of = (w: number, h: number) => w && h ? (Math.ceil(w * bits / 8) + 1) * h : 0;
+  return woven ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]].reduce((n, [x, y, dx, dy]) => n + of(Math.max(0, Math.ceil((w - x!) / dx!)), Math.max(0, Math.ceil((h - y!) / dy!))), 0) : of(w, h);
+}
 async function png(file: Buffer, max: number): Promise<Small | "large" | null> {
-  const c = chunksOf(file); if (!c) return null;
-  const h = c.all[0]!.data, width = h.readUInt32BE(0), height = h.readUInt32BE(4), depth = h[8]!, color = h[9]!, channels = CHANNELS[color];
-  if (!width || !height || !channels || ![1, 2, 4, 8, 16].includes(depth) || depth < 8 && color !== 0 && color !== 3 || depth === 16 && color === 3) return null;
-  const line = Math.ceil(width * channels * depth / 8), raw = (line + 1) * height;
+  const all = chunksOf(file); if (!all) return null;
+  const h = all[0]!.data, width = h.readUInt32BE(0), height = h.readUInt32BE(4), depth = h[8]!, color = h[9]!, woven = h[12] === 1, channels = CHANNELS[color], find = (type: string) => all.find(x => x.type === type)?.data;
+  if (!width || !height || !channels || h[10] || h[11] || h[12]! > 1 || ![1, 2, 4, 8, 16].includes(depth) || depth < 8 && color !== 0 && color !== 3 || depth === 16 && color === 3 || color === 3 && !find("PLTE")) return null;
+  const line = Math.ceil(width * channels * depth / 8), raw = rawOf(width, height, channels * depth, woven), packed = all.filter(x => x.type === "IDAT").map(x => x.data), long = Math.max(width, height) > LONG;
   // A phone would have to unpack it too, so a small file that claims a huge size doesn't go on either.
-  if (width > MAX_SIDE || height > MAX_SIDE || raw > MAX_RAW) return "large";
-  if (c.bare.length <= max && (h[12] || Math.max(width, height) <= LONG)) return { mime: "image/png", data: c.bare };
-  if (h[12]) return "large";
+  if (tooWide(width, height) || raw > MAX_RAW || woven && long) return "large";
   let data: Buffer;
-  try { data = await promisify(inflate)(Buffer.concat(c.all.filter(x => x.type === "IDAT").map(x => x.data)), { maxOutputLength: raw + 64 }) as Buffer; } catch { return null; }
-  if (data.length < raw || !await unfilter(data, line, height, Math.max(1, channels * depth >> 3))) return null;
-  const rgb = reader({ data, line, width, depth, color, channels, plte: c.all.find(x => x.type === "PLTE")?.data, trns: c.all.find(x => x.type === "tRNS")?.data });
-  if (!rgb) return null;
+  try { data = (await promisify(inflate)(Buffer.concat(packed), { maxOutputLength: raw + 64 }) as Buffer).subarray(0, raw); } catch { return null; }
+  if (data.length < raw) return null;
+  // Packed anew, so nothing stands behind the rows or behind the packed data.
+  if (!long && packed.reduce((n, p) => n + p.length, 0) <= max * 1.1) {
+    const out = Buffer.concat([PNG, ...all.filter(x => x.type !== "IDAT").map(x => chunkOf(x.type, x.data)), chunkOf("IDAT", await promisify(deflate)(data) as Buffer), chunkOf("IEND", Buffer.alloc(0))]);
+    if (out.length <= max) return { mime: "image/png", data: out };
+  }
+  if (woven) return "large";
+  if (!await unfilter(data, line, height, Math.max(1, channels * depth >> 3))) return null;
+  const rgb = reader({ data, line, width, depth, color, channels, plte: find("PLTE"), trns: find("tRNS") });
   let made = { side: 0, w: 0, h: 0, px: new Uint8Array() as Uint8Array };
   for (const [side, quality] of STEPS) {
     if (made.side !== side) { const by = Math.min(1, side / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), to = Math.max(1, Math.round(height * by)); made = { side, w, h: to, px: await shrink(rgb, width, height, w, to) }; }
@@ -80,8 +102,7 @@ async function unfilter(d: Buffer, line: number, height: number, bpp: number): P
 }
 type Raw = { data: Buffer; line: number; width: number; depth: number; color: number; channels: number; plte?: Buffer; trns?: Buffer };
 /** One row as red, green and blue. What can be seen through is on white. */
-function reader({ data, line, width, depth, color, channels, plte, trns }: Raw): ((y: number, to: Uint8Array) => void) | null {
-  if (color === 3 && (!plte || plte.length % 3)) return null;
+function reader({ data, line, width, depth, color, channels, plte, trns }: Raw): (y: number, to: Uint8Array) => void {
   const step = depth === 16 ? 2 : 1, top = (1 << Math.min(depth, 8)) - 1;
   /** One colour that can be seen through. */ const clear = trns && (color === 0 && trns.length >= 2 || color === 2 && trns.length >= 6) ? Array.from({ length: channels }, (_, n) => trns.readUInt16BE(n * 2)) : null;
   return (y, to) => {
@@ -180,35 +201,53 @@ function turnOf(exif: Buffer): number {
   for (let n = 0; n < Math.min(n16(at), 200); n++) if (n16(at + 2 + n * 12) === 0x0112) { const v = n16(at + 10 + n * 12); return v >= 1 && v <= 8 ? v : 1; }
   return 1;
 }
-function bareJpeg(b: Buffer): Buffer | null {
-  const parts: Buffer[] = [b.subarray(0, 2)]; let at = 2, turn = 1, drawn = false, sized = false;
-  for (;;) {
+/** Only what a JPEG needs to be drawn, each part as long as it has to be. Colour profiles stay behind too: text can hide in one. */
+function bareJpeg(b: Buffer): Buffer | "large" | null {
+  const parts: Buffer[] = [b.subarray(0, 2)]; let at = 2, turn = 1, drawn = false, sized = false, large = false;
+  for (let n = 0; n < MAX_PARTS; n++) {
+    while (b[at] === 0xff && b[at + 1] === 0xff) at++;
     if (at + 2 > b.length || b[at] !== 0xff) return null;
     const m = b[at + 1]!;
-    if (m === 0xff) { at++; continue; }
-    if (m === 0xd9) { if (!drawn || !sized) return null; if (turn > 1) parts.splice(1, 0, Buffer.from(part(0xe1, [0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0]))); return Buffer.concat([...parts, b.subarray(at, at + 2)]); }
+    if (m === 0xd9) { if (!drawn || !sized) return null; if (large) return "large"; if (turn > 1) parts.splice(1, 0, Buffer.from(part(0xe1, [0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0]))); return Buffer.concat([...parts, b.subarray(at, at + 2)]); }
     if (at + 4 > b.length) return null;
     let end = at + 2 + b.readUInt16BE(at + 2);
     if (end < at + 4 || end > b.length) return null;
-    if (m === 0xe1) turn = turn > 1 ? turn : turnOf(b.subarray(at + 4, end));
-    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) sized = true;
+    const body = b.subarray(at + 4, end), frame = m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+    if (m === 0xe1) turn = turn > 1 ? turn : turnOf(body);
+    if (frame) { if (sized || body.length < 6 || body.length !== 6 + 3 * body[5]!) return null; sized = true; large = tooWide(body.readUInt16BE(3), body.readUInt16BE(1)); }
+    if (m === 0xda && body.length !== 4 + 2 * (body[0] ?? 0) || m === 0xdd && body.length !== 2 || (m === 0xc4 || m === 0xdb) && !wholeTables(body, m === 0xc4)) return null;
     // After this one come the picture's own bytes, up to the next marker.
     if (m === 0xda) { drawn = true; while (end + 1 < b.length && !(b[end] === 0xff && b[end + 1] !== 0 && !(b[end + 1]! >= 0xd0 && b[end + 1]! <= 0xd7))) end++; }
-    const own = m < 0xe0 && m !== 0xfe || m === 0xe0 || m === 0xee || m === 0xe2 && b.toString("latin1", at + 4, at + 15) === "ICC_PROFILE";
-    if (own && m < 0xf0) parts.push(b.subarray(at, end));
+    if (frame || [0xc4, 0xda, 0xdb, 0xdd].includes(m)) parts.push(b.subarray(at, end));
+    // How the colours are meant, which is one number.
+    else if (m === 0xee && body.length >= 12 && body.toString("latin1", 0, 5) === "Adobe") parts.push(Buffer.from(part(0xee, [0x41, 0x64, 0x6f, 0x62, 0x65, 0, 100, 0, 0, 0, 0, Math.min(2, body[11]!)])));
     at = end;
   }
+  return null;
 }
-function bareWebp(b: Buffer): Buffer | null {
-  const parts: Buffer[] = []; let drawn = false;
-  for (let at = 12, end = Math.min(b.length, 8 + b.readUInt32LE(4)); at + 8 <= end;) {
-    const type = b.toString("latin1", at, at + 4), size = b.readUInt32LE(at + 4), next = at + 8 + size + size % 2;
-    if (at + 8 + size > end) return null;
-    if (["VP8 ", "VP8L", "ANMF"].includes(type)) drawn = true;
-    if (["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"].includes(type)) { const p = Buffer.from(b.subarray(at, Math.min(next, b.length))); if (type === "VP8X" && size) p[8]! &= ~0x0c; parts.push(size % 2 && p.length % 2 ? Buffer.concat([p, Buffer.alloc(1)]) : p); }
-    at = next;
-  }
-  if (!drawn) return null;
+/** Tables of codes or of quality, with nothing behind the last one. */
+function wholeTables(b: Buffer, codes: boolean): boolean { let at = 0; while (at < b.length) at += codes ? 17 + b.subarray(at + 1, at + 17).reduce((n, v) => n + v, 0) : b[at]! >> 4 ? 129 : 65; return at === b.length; }
+/** Of a WebP the picture, what can be seen through, and how a moving one moves. */
+function bareWebp(b: Buffer): Buffer | "large" | null {
+  let count = 0, drawn = false, large = false;
+  const inside = (b: Buffer, at: number, end: number, top: boolean): Buffer[] | null => {
+    const parts: Buffer[] = [];
+    for (; at + 8 <= end;) {
+      const type = b.toString("latin1", at, at + 4), size = b.readUInt32LE(at + 4), data = b.subarray(at + 8, at + 8 + size); let own: Buffer | null = null;
+      if (at + 8 + size > end || ++count > MAX_PARTS) return null;
+      if (type === "VP8 ") { if (size < 10 || data.readUIntBE(3, 3) !== 0x9d012a) return null; large ||= tooWide(data.readUInt16LE(6) & 0x3fff, data.readUInt16LE(8) & 0x3fff); drawn = true; own = data; }
+      else if (type === "VP8L") { if (size < 5 || data[0] !== 0x2f) return null; const v = data.readUInt32LE(1); large ||= tooWide((v & 0x3fff) + 1, (v >>> 14 & 0x3fff) + 1); drawn = true; own = data; }
+      else if (type === "ALPH") own = data;
+      else if (top && type === "VP8X") { if (size !== 10) return null; large ||= tooWide(data.readUIntLE(4, 3) + 1, data.readUIntLE(7, 3) + 1); own = Buffer.concat([Buffer.from([data[0]! & 0x12, 0, 0, 0]), data.subarray(4)]); }
+      else if (top && type === "ANIM") { if (size !== 6) return null; own = data; }
+      else if (top && type === "ANMF") { const more = size < 16 ? null : inside(data, 16, size, false); if (!more) return null; own = Buffer.concat([data.subarray(0, 16), ...more]); }
+      if (own) { const h = Buffer.alloc(8); h.write(type, "latin1"); h.writeUInt32LE(own.length, 4); parts.push(h, own, ...(own.length % 2 ? [Buffer.alloc(1)] : [])); }
+      at += 8 + size + size % 2;
+    }
+    return parts;
+  };
+  const parts = inside(b, 12, Math.min(b.length, 8 + b.readUInt32LE(4)), true); if (!parts || !drawn) return null;
+  if (large) return "large";
   const body = Buffer.concat(parts), head = Buffer.from("RIFF\0\0\0\0WEBP", "latin1"); head.writeUInt32LE(body.length + 4, 4);
   return Buffer.concat([head, body]);
 }

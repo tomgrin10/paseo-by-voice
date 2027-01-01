@@ -263,14 +263,19 @@ async function said(words: string): Promise<void> {
 test("pictures of another agent: only while the app may read about all, and never from a project that is left out", async () => {
   const home = await mkdtemp(join(tmpdir(), "voice-end-other-")), info = chat.x.info.get("other")!, was = { agents: facts.agents, rows: facts.rows }, { a } = await getIn(), call = async () => (await a.rpc("tools/call", { name: "show_pictures", arguments: {} })).body.result;
   try {
-    await writeFile(join(home, "cart.png"), png(40, 30)); info.folder = home; facts.rows = null; facts.agents = [facts.agent("other", "Export", { in: "Shop", folder: home }), facts.agent("more", "Notes", { in: "Garden" })]; facts.last.set("other", "The cart is done. ![Cart](cart.png)");
+    await writeFile(join(home, "cart.png"), png(40, 30)); info.folder = home; facts.rows = null; facts.agents = [facts.agent("other", "Export", { in: "Shop" }), facts.agent("more", "Notes", { in: "Garden" })]; facts.last.set("other", "The cart is done. ![Cart](cart.png)");
     await s.act({ do: "reads", all: true }); await new Promise(r => setTimeout(r, 5)); (s.facts as any).kept = null;
     const how = await a.tool("how_is", { name: "Export" }); assert.match(how, /It said last: “The cart is done\.” 1 picture belongs to it, and none was sent/);
     const r = await call(); assert.equal(r.content[1].type, "image"); assert.match(r.content[0].text, /about what “Export” said last: “Cart”/); assert.doesNotMatch(JSON.stringify(r), new RegExp(home));
     await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true }); const no = await call(); assert.deepEqual([no.content.length, no._meta, no.isError], [1, undefined, true]);
+    // The chat shows that it happened, each time.
+    assert.deepEqual(chat.x.rows.filter(r => r.what === "pictures").map(r => [r.chat, r.app, r.count]).slice(-1), [["other", "ChatGPT", 1]]);
+    // Another project is left out, and an agent of it works below this one's folder: the whole project stays here, as Paseo knows it.
+    await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: false }); await s.act({ do: "leave-out", id: "key-Garden", name: "Garden", out: true }); assert.equal((await call()).content.length, 2);
+    facts.folders = [{ project: "key-Garden", folders: [join(home, "web"), home] }]; assert.equal((await call()).content.length, 1); facts.folders = []; await s.act({ do: "leave-out", id: "key-Garden", name: "Garden", out: false }); await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: true });
     await s.act({ do: "leave-out", id: "key-Shop", name: "Shop", out: false }); assert.equal((await call()).content.length, 2);
     await s.act({ do: "reads", all: false }); assert.equal((await call()).content.length, 1);
-  } finally { await s.act({ do: "reads", all: false }); delete info.folder; Object.assign(facts, was); await rm(home, { recursive: true, force: true }); }
+  } finally { await s.act({ do: "reads", all: false }); delete info.folder; facts.folders = []; Object.assign(facts, was); await rm(home, { recursive: true, force: true }); }
 });
 
 test("spoken words count like typed ones only once a person said so, and only what was sent from here", async () => {

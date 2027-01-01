@@ -42,13 +42,26 @@ test("of a photo only the picture goes on, and how it is turned", async () => {
   const plain = await jpeg(new Uint8Array(40 * 24 * 3).fill(120), 40, 24, 80), part = (m: number, body: Buffer) => { const b = Buffer.alloc(4); b[0] = 0xff; b[1] = m; b.writeUInt16BE(body.length + 2, 2); return Buffer.concat([b, body]); };
   const exif = Buffer.concat([Buffer.from("Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0", "latin1"), Buffer.from("GPS 52.1 4.9")]);
   const b = Buffer.concat([plain.subarray(0, 2), part(0xe1, exif), part(0xfe, Buffer.from("made by Dana")), plain.subarray(2), Buffer.from("and a film after it")]), r = good(await small(b, 50_000));
-  assert.doesNotMatch(r.data.toString("latin1"), /GPS|Dana|film/); assert.deepEqual(parts(r.data), [0xe1, ...parts(plain)]); assert.equal(r.data.length, plain.length + 36); assert.equal(r.data[2 + 4 + 6 + 8 + 2 + 9], 6);
-  assert.deepEqual(good(await small(plain, 50_000)).data, plain); assert.equal(await small(plain.subarray(0, plain.length - 2), 50_000), null);
+  assert.doesNotMatch(r.data.toString("latin1"), /GPS|Dana|film/); assert.deepEqual(parts(r.data), [0xe1, ...parts(plain).filter(m => m !== 0xe0)]); assert.equal(r.data[2 + 4 + 6 + 8 + 2 + 9], 6);
+  assert.equal(await small(plain.subarray(0, plain.length - 2), 50_000), null);
 });
-test("of a WebP the place and the notes stay behind", async () => {
-  const c = (t: string, d: string) => { const b = Buffer.alloc(8); b.write(t, "latin1"); b.writeUInt32LE(d.length, 4); return Buffer.concat([b, Buffer.from(d, "latin1"), Buffer.alloc(d.length % 2)]); }, file = (...p: Buffer[]) => { const body = Buffer.concat(p), h = Buffer.from("RIFF\0\0\0\0WEBP", "latin1"); h.writeUInt32LE(body.length + 4, 4); return Buffer.concat([h, body]); };
-  const r = good(await small(file(c("VP8X", "\x1c\0\0\0\x07\0\0\x07\0\0"), c("VP8 ", "dots!"), c("EXIF", "GPS 52.1"), c("XMP ", "Dana")), 1_000));
-  assert.deepEqual(r.data, file(c("VP8X", "\x10\0\0\0\x07\0\0\x07\0\0"), c("VP8 ", "dots!")));
+const DOTS = Buffer.from("\0\0\0\x9d\x01\x2a\x08\0\x08\0dots", "latin1").toString("latin1"), SECRET = "SECRET-52.1";
+const c = (t: string, d: string) => { const b = Buffer.alloc(8); b.write(t, "latin1"); b.writeUInt32LE(d.length, 4); return Buffer.concat([b, Buffer.from(d, "latin1"), Buffer.alloc(d.length % 2)]); }, webp = (...p: Buffer[]) => { const body = Buffer.concat(p), h = Buffer.from("RIFF\0\0\0\0WEBP", "latin1"); h.writeUInt32LE(body.length + 4, 4); return Buffer.concat([h, body]); };
+test("of a WebP the place and the notes stay behind, also in a moving one", async () => {
+  const r = good(await small(webp(c("VP8X", "\x3e\0\0\0\x07\0\0\x07\0\0"), c("ICCP", SECRET), c("VP8 ", DOTS), c("EXIF", "GPS 52.1"), c("XMP ", "Dana")), 1_000));
+  assert.deepEqual(r.data, webp(c("VP8X", "\x12\0\0\0\x07\0\0\x07\0\0"), c("VP8 ", DOTS)));
+  const frame = (more: string) => webp(c("VP8X", "\x02\0\0\0\x07\0\0\x07\0\0"), c("ANIM", "\0".repeat(6)), c("ANMF", "\0".repeat(16) + c("VP8 ", DOTS).toString("latin1") + more)); assert.deepEqual(good(await small(frame(c("EXIF", SECRET).toString("latin1")), 1_000)).data, frame(""));
+  assert.equal(await small(webp(c("VP8X", `\x02\0\0\0\x07\0\0\x07\0\0${SECRET}`), c("VP8 ", DOTS)), 1_000), null); assert.equal(await small(webp(c("VP8X", "\0\0\0\0\xff\xff\x0f\xff\xff\x0f"), c("VP8 ", DOTS)), 1_000), "large");
+});
+test("no text that was put anywhere in a file goes out with it", async () => {
+  const plain = await jpeg(new Uint8Array(40 * 24 * 3).fill(120), 40, 24, 80), part = (m: number, text: string) => { const b = Buffer.alloc(4); b[0] = 0xff; b[1] = m; b.writeUInt16BE(text.length + 2, 2); return Buffer.concat([b, Buffer.from(text, "latin1")]); };
+  for (const [m, t] of [[0xe0, "JFXX\0\x10"], [0xe0, ""], [0xe2, "ICC_PROFILE\0\x01\x01"], [0xee, ""], [0xee, "Adobe"], [0x02, ""], [0xc8, ""], [0xfe, ""], [0xf0, ""], [0xdb, ""], [0xc4, ""], [0xdd, ""]] as const) for (const f of [Buffer.concat([plain.subarray(0, 2), part(m, t + SECRET), plain.subarray(2)]), Buffer.concat([plain.subarray(0, -2), part(m, t + SECRET), plain.subarray(-2)])]) { const r = await small(f, 50_000); assert.ok(r !== "large"); assert.ok(!r?.data.toString("latin1").includes(SECRET), m.toString(16)); if (m < 0xc0 || m >= 0xe0) assert.ok(r, `${m.toString(16)} still opens`); }
+  const packed = deflateSync(Buffer.alloc((30 * 3 + 1) * 20)), none = Buffer.alloc(0), of = (...p: Buffer[]) => Buffer.concat([START, header(30, 20), ...p]), text = Buffer.from(SECRET), clean = of(chunk("IDAT", packed), chunk("IEND", none));
+  for (const f of [of(chunk("IDAT", Buffer.concat([packed, text])), chunk("IEND", none)), of(chunk("IDAT", deflateSync(Buffer.concat([Buffer.alloc((30 * 3 + 1) * 20), text]))), chunk("IEND", none)), of(chunk("sRGB", text), chunk("IDAT", packed), chunk("IEND", none)), of(chunk("PLTE", Buffer.from("SECRET-52.1!")), chunk("IDAT", packed), chunk("IEND", none)), of(chunk("IDAT", packed), chunk("IEND", text))]) assert.deepEqual(good(await small(f, 50_000)).data, clean);
+});
+test("a file of very many tiny parts is none, at once and without memory", async () => {
+  const plain = await jpeg(new Uint8Array(40 * 24 * 3).fill(120), 40, 24, 80), SIZE = 28 * 1024 * 1024;
+  for (const f of [Buffer.concat([plain.subarray(0, 2), Buffer.alloc(SIZE, Buffer.from([0xff, 0xe0, 0, 2])), plain.subarray(2)]), Buffer.concat([START, header(30, 20), Buffer.alloc(SIZE - SIZE % 12, chunk("IDAT", Buffer.alloc(0)))]), webp(Buffer.alloc(SIZE, c("ALPH", "")))]) { const at = performance.now(), had = process.memoryUsage().heapUsed; assert.equal(await small(f, 600_000), null); assert.ok(performance.now() - at < 400, `${performance.now() - at} ms`); assert.ok(process.memoryUsage().heapUsed - had < 60_000_000); }
 });
 
 test("pictures are found as agents write them, in order and each once, and nothing on the web", () => {
@@ -102,6 +115,8 @@ test("the temporary folder counts too, and with a project left out only the part
   s.where.left = true; s.where.out = [join(s.root, "shop")]; assert.deepEqual(await got(), ["mine"]);
   // No agent works there any more, so its folder isn't known: still nothing of it.
   s.where.out = []; assert.deepEqual(await got(), ["mine"]);
+  // A link in the place of its part leads elsewhere, and that doesn't count, neither through it nor by its own name.
+  await mkdir(join(s.root, "left")); await writeFile(join(s.root, "left", "a.png"), png(30, 20)); await rm(join(mine, ".."), { recursive: true }); await symlink(join(s.root, "left"), join(mine, "..")); await s.p.say("c", "a", "x", `![a](${join(mine, "..")}/a.png) ![b](${s.root}/left/a.png)`); assert.equal((await s.p.show("c")).shots, undefined);
   // Another folder that gives the same name.
   s.where.out = [s.folder.replace(/voice-pictures-(?=[^/]*\/work$)/, "voice.pictures.")]; assert.notEqual(s.where.out[0], s.folder); assert.deepEqual(await got(), []);
 });
@@ -113,6 +128,14 @@ test("more than fits comes with the next call, and every one exactly once", asyn
 });
 test("the words don't wait for a slow Paseo, and say that it isn't sure", async t => {
   const s = await setup(t); await s.put("a.png"); s.slow = 2_000; const at = performance.now(); assert.match(await s.p.say("c", "a", "x", "![a](a.png)"), /^ Up to 1 picture belong/); assert.ok(performance.now() - at < 1_000);
+});
+test("it ends in time when nothing fits, and only one is made ready at a time", async t => {
+  const s = await setup(t), raw = Buffer.alloc((1700 * 3 + 1) * 400, 4); raw[(1700 * 3 + 1) * 399] = 9; const bad = Buffer.concat([START, header(1700, 400), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  for (let i = 0; i < 30; i++) await s.put(`${i}.png`, bad); await s.put("good.png", png(1900, 600)); let at = 0, most = 0; const rows: number[] = [];
+  const p = new Pictures({ where: async () => { most = Math.max(most, ++at); await new Promise(r => setTimeout(r, 5)); at--; return s.where; }, folder: async () => s.where, temp: [], showMs: 150, onShown: (_a, _c, n) => rows.push(n) });
+  await p.say("c", "a", "x", Array.from({ length: 30 }, (_, i) => `![p](${i}.png)`).join("\n")); const began = performance.now(); assert.equal((await p.show("c")).text, PICTURES.slow); assert.ok(performance.now() - began < 2_000); assert.deepEqual(rows, []);
+  const q = new Pictures({ where: async () => { most = Math.max(most, ++at); await new Promise(r => setTimeout(r, 5)); at--; return s.where; }, folder: async () => s.where, temp: [], onShown: (_a, _c, n) => rows.push(n) });
+  for (const c of ["a", "b", "c"]) await q.say(c, "a", "x", "![g](good.png)"); most = 0; const all = await Promise.all(["a", "b", "c"].map(c => q.show(c))); assert.deepEqual(all.map(r => r.shots?.length), [1, 1, 1]); assert.equal(most, 1); assert.deepEqual(rows, [1, 1, 1]);
 });
 test("not too many in one minute", async t => { const s = await setup(t); await s.put("a.png"); await s.p.say("c", "a", "x", "![a](a.png)"); for (let i = 0; i < 6; i++) assert.ok((await s.p.show("c")).shots); assert.equal((await s.p.show("c")).text, PICTURES.fast); s.now += 60_001; assert.ok((await s.p.show("c")).shots); });
 test("a second name of the same file in the folder counts as in it", async t => { const s = await setup(t); await writeFile(join(s.root, "x.png"), png(30, 20)); await link(join(s.root, "x.png"), join(s.folder, "y.png")); await s.p.say("c", "a", "x", "![y](y.png)"); assert.equal((await s.p.show("c")).shots?.length, 1); });

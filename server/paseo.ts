@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { ROW_KIND, type Row as Shown } from "../shared/contract.ts";
-import type { Agent, Paseo } from "./facts.ts";
+import type { Agent, Folders, Paseo } from "./facts.ts";
 import type { ChatInfo, Chats } from "./talk.ts";
 import { stillHas, wholeTurnRows, type TimelineAsk, type TimelinePage } from "./turn-rows.ts";
 import { turnsOf, type Row } from "./turns.ts";
@@ -32,8 +32,19 @@ export function agentsOf(paseo: PaseoApi): Paseo {
         const r = await paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }], filter: { excludeSubagents: true }, page: { limit: 200, ...(cursor ? { cursor } : {}) } } as Parameters<PaseoApi["agents"]["list"]>[0]);
         for (const e of r.entries) {
           const a = e.agent as Snapshot, p = e.project as { projectKey?: string; projectName?: string; workspaceName?: string | null } | null;
-          if (!a.archivedAt && !a.labels?.["paseo.parent-agent-id"]) all.push({ id: a.id, title: a.title?.trim() || "An agent without a name", workspace: p?.workspaceName ?? null, status: a.status ?? "closed", asks: !!a.pendingPermissions?.length, project: p?.projectKey ? { id: p.projectKey, name: p.projectName || p.projectKey } : null, folder: a.cwd ?? null });
+          if (!a.archivedAt && !a.labels?.["paseo.parent-agent-id"]) all.push({ id: a.id, title: a.title?.trim() || "An agent without a name", workspace: p?.workspaceName ?? null, status: a.status ?? "closed", asks: !!a.pendingPermissions?.length, project: p?.projectKey ? { id: p.projectKey, name: p.projectName || p.projectKey } : null });
         }
+        cursor = (r as { pageInfo?: { nextCursor?: string | null } }).pageInfo?.nextCursor ?? null;
+      }
+      return all;
+    },
+    // Its own folder, the copy of the project it is in, and the project that copy is of. A list that doesn't come to its end is none: something left out could be missing in it.
+    folders: async () => {
+      const all: Folders[] = []; let cursor: string | null | undefined;
+      for (let n = 0; cursor !== null; n++) {
+        if (n === 25) throw new Error("too many agents");
+        const r = await paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 200, ...(cursor ? { cursor } : {}) } } as Parameters<PaseoApi["agents"]["list"]>[0]);
+        for (const e of r.entries) { const p = e.project as { projectKey?: string; checkout?: { cwd?: string; worktreeRoot?: string | null; mainRepoRoot?: string | null } } | null, c = p?.checkout; all.push({ project: p?.projectKey ?? null, folders: [...new Set([(e.agent as Snapshot).cwd, c?.cwd, c?.worktreeRoot, c?.mainRepoRoot].filter(f => typeof f === "string" && !!f) as string[])] }); }
         cursor = (r as { pageInfo?: { nextCursor?: string | null } }).pageInfo?.nextCursor ?? null;
       }
       return all;

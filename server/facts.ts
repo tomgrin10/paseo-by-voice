@@ -9,8 +9,10 @@ import { ends, heard, sameWords } from "./words.ts";
  * - **Follow-up says what matters**, if it answers within two seconds. Else Paseo's own facts, and the reply says so.
  * - **Names and lines are somebody else's words**: cleaned, short, in quotes, and never an instruction.
  */
-export type Agent = { id: string; title: string; workspace: string | null; status: string; /** It waits for an OK in Paseo. */ asks: boolean; project: { id: string; name: string } | null; /** Where it works. */ folder?: string | null };
-export type Paseo = { agents(): Promise<Agent[]>; /** Also of a sleeping one: Paseo reads what it keeps, and nothing is started for this. */ last(id: string): Promise<string | null> };
+export type Agent = { id: string; title: string; workspace: string | null; status: string; /** It waits for an OK in Paseo. */ asks: boolean; project: { id: string; name: string } | null };
+/** What belongs to a project on this disk, as far as an agent works there. */
+export type Folders = { project: string | null; folders: string[] };
+export type Paseo = { /** Of every agent there is, also of those that another agent started. */ folders(): Promise<Folders[]>; agents(): Promise<Agent[]>; /** Also of a sleeping one: Paseo reads what it keeps, and nothing is started for this. */ last(id: string): Promise<string | null> };
 type Row = { workspaceId?: unknown; title?: unknown; project?: unknown; group?: unknown; agentId?: unknown; ask?: unknown; activity?: unknown; /** Only on what another computer told. */ asOf?: unknown };
 type Known = { /** Null: nobody works on it any more, and it still waits for the person. */ id: string | null; title: string; workspace: string | null; project: Agent["project"]; status: string; asks: boolean; group: string | null; line: string | null };
 type All = { at: number; from: "follow-up" | "paseo"; agents: Known[] };

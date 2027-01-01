@@ -55,5 +55,5 @@ export const vouchRpc = defineRpc({ name: "voice.vouch", input: z.object({ v: z.
 
 /** Rows in the chat. */
 export const ROW_KIND = "voice";
-export const row = z.object({ what: z.enum(["passed", "connected", "refused", "stolen", "disconnected"]), app, at: z.number() });
+export const row = z.object({ what: z.enum(["passed", "connected", "refused", "stolen", "disconnected", "pictures"]), app, at: z.number(), /** How many pictures. */ count: z.number().int().optional() });
 export type Row = z.infer<typeof row>;
