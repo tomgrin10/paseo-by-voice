@@ -310,10 +310,10 @@ export class Talk {
     let turns: Turn[];
     try { turns = await this.o.chats.turns(first.agent); } catch { return { text: "There is an answer, but Paseo can't read it right now. Try hear_from_paseo once more." }; }
     // Several things the person said can be answered in one go.
-    const t = turns.find(t => t.prompts.includes(first.id)), of = done.filter(s => s === first || !!t?.prompts.includes(s.id)), left = this.next(done.filter(s => !of.includes(s))), w = this.words(first, t); w.text += await this.pictures(first, t, this.about(of));
+    const t = turns.find(t => t.prompts.includes(first.id)), of = done.filter(s => s === first || !!t?.prompts.includes(s.id)), left = this.next(done.filter(s => !of.includes(s))), w = this.words(first, t), shown = await this.pictures(first, t, this.about(of)); w.text += shown;
     const from = this.from(first, t); c.told.push(...of.map(s => s.id)); c.text = `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`;
-    // An offer of the next one, or an old question: a "yes" can be about something else, or was meant for another time of day.
-    this.gives(call, { agent: first.agent, answers: t && w.whole !== undefined ? [{ turn: t.id, rows: t.rows, whole: w.whole }] : [], other: !(t && w.whole !== undefined) || left.length > 0 || !!from });
+    // An offer of the next one or of its pictures, or an old question: a "yes" can be about something else, or was meant for another time of day.
+    this.gives(call, { agent: first.agent, answers: t && w.whole !== undefined ? [{ turn: t.id, rows: t.rows, whole: w.whole }] : [], other: !(t && w.whole !== undefined) || left.length > 0 || !!from || !!shown });
     return { text: [c.text, open.length ? `Still being worked on: ${this.about(open.slice(0, 3))}.` : "", left.length ? `Another answer is there, about ${this.about(left.slice(0, 1))}. Tell this one first, then call hear_from_paseo for the next.` : ""].filter(Boolean).join(" ") };
   }
   private async tellAll(call: number, c: { told: string[]; text?: string }, done: Said[], working: boolean, just?: Said): Promise<Reply> {
@@ -326,8 +326,9 @@ export class Talk {
       const t = turns.find(t => t.prompts.includes(s.id));
       if (t && seen.has(t.id)) continue;
       if (t) seen.add(t.id);
-      const w = this.words(s, t), of = done.filter(x => x === s || !!t?.prompts.includes(x.id)), from = of.includes(just!) ? "" : this.from(s, t); w.text += await this.pictures(s, t, this.about(of)); words.push(of.includes(just!) ? w.text : `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`);
-      if (from) gives.other = true;
+      const w = this.words(s, t), of = done.filter(x => x === s || !!t?.prompts.includes(x.id)), from = of.includes(just!) ? "" : this.from(s, t), shown = await this.pictures(s, t, this.about(of)); w.text += shown; words.push(of.includes(just!) ? w.text : `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`);
+      // The app may ask whether the person wants to see the pictures, and a "yes" is then about that.
+      if (from || shown) gives.other = true;
       if (t && w.whole !== undefined) gives.answers.push({ turn: t.id, rows: t.rows, whole: w.whole }); else gives.other = true;
     }
     const text = words.join(" ");
