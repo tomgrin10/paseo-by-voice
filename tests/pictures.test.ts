@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import fsp, { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -147,6 +148,20 @@ test("a drive that hangs: the others still go out, never more than two reads are
   // The second one hangs too. Nothing more is opened, every call still ends, and the words come.
   for (let i = 0; i < 3; i++) { const began = performance.now(); assert.match(await p.say("c", "a", "x", "![h](hang.png) ![a](a.png)"), /^ Up to 2 pictures belong/); assert.ok(performance.now() - began < 1_000); assert.equal((await p.show("c")).text, PICTURES.slow); assert.equal(open, 2); }
   hanging.splice(0).forEach(r => r()); await new Promise(r => setTimeout(r, 5)); assert.equal(open, 0); await p.say("c", "a", "x", "![a](a.png)"); assert.equal((await p.show("c")).shots?.length, 1); assert.equal(most, 2);
+});
+test("left-out projects on a drive that hangs: each picture checks one folder at a time, and nothing stays behind", async t => {
+  const s = await setup(t), drive = join(s.root, "drive"), hanging: (() => void)[] = [], real = fsp.realpath; let most = 0; await s.put("a.png"); await s.put("b.png");
+  s.where.left = true; s.where.out = Array.from({ length: 4 }, (_, i) => join(drive, `shop-${i}`));
+  const p = new Pictures({ where: async () => s.where, folder: async () => s.where, temp: [s.temp], readMs: 60, now: () => s.now });
+  const swap = (to: unknown) => { (fsp as { realpath: unknown }).realpath = to; syncBuiltinESMExports(); };
+  await p.say("c", "a", "x", "![a](a.png)");
+  swap(async (path: string) => { if (path.startsWith(drive)) { await new Promise<void>(r => { hanging.push(r); most = Math.max(most, hanging.length); }); } return real(path); });
+  try {
+    assert.equal((await p.show("c")).text, PICTURES.slow); assert.equal(most, 1, "one picture");
+    await p.say("c", "a", "x", "![a](a.png) ![b](b.png)"); assert.equal((await p.show("c")).text, PICTURES.slow); assert.equal(most, 2, "two pictures, and no more after them");
+    assert.equal((p as unknown as { free: Set<unknown> }).free.size, 0);
+  } finally { swap(real); hanging.splice(0).forEach(r => r()); }
+  await new Promise(r => setTimeout(r, 20)); assert.equal((await p.show("c")).shots?.length, 2);
 });
 test("not too many in one minute", async t => { const s = await setup(t); await s.put("a.png"); await s.p.say("c", "a", "x", "![a](a.png)"); for (let i = 0; i < 6; i++) assert.ok((await s.p.show("c")).shots); assert.equal((await s.p.show("c")).text, PICTURES.fast); s.now += 60_001; assert.ok((await s.p.show("c")).shots); });
 test("a second name of the same file in the folder counts as in it", async t => { const s = await setup(t); await writeFile(join(s.root, "x.png"), png(30, 20)); await link(join(s.root, "x.png"), join(s.folder, "y.png")); await s.p.say("c", "a", "x", "![y](y.png)"); assert.equal((await s.p.show("c")).shots?.length, 1); });

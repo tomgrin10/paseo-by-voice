@@ -50,12 +50,14 @@ const TEMP = process.platform === "win32" ? [tmpdir()] : [tmpdir(), "/tmp"];
 /** Claude Code names an agent's part of the temporary folder after the folder it works in. */
 const dashes = (folder: string) => folder.replace(/[^A-Za-z0-9]/g, "-");
 type Place = Pick<Where, "folder" | "left"> & { out?: string[]; temp: string[] };
+/** One after the other, so that one picture never keeps more than one of Node's threads for files. */
+async function each<T, R>(of: readonly T[], what: (x: T) => Promise<R[]>): Promise<R[]> { const all: R[] = []; for (const x of of) all.push(...await what(x)); return all; }
 /** Where it may be: the agent's folder first, which a path without a beginning is about. */
 async function mayBeIn({ folder, left, out = [], temp }: Place): Promise<string[]> {
   const real = async (p: string) => { const r = await realpath(p).catch(() => null); return r && r !== "/" ? [r] : []; }, [home] = await real(folder); if (!home) return [];
-  const temps = (await Promise.all(temp.map(real))).flat(); if (!left) return [home, ...temps];
-  const names = new Set([folder, home].map(dashes)), others = (await Promise.all(out.map(async o => [o, ...await real(o)]))).flat();
-  return others.some(o => names.has(dashes(o))) ? [home] : [home, ...(await Promise.all(temps.flatMap(t => [...names].map(async n => { const p = join(t, `claude-${userInfo().uid}`, n); /* A link in its place leads anywhere. */ return (await real(p))[0] === p ? [p] : []; })))).flat()];
+  const temps = await each(temp, real); if (!left) return [home, ...temps];
+  const names = new Set([folder, home].map(dashes)), others = await each(out, async o => [o, ...await real(o)]);
+  return others.some(o => names.has(dashes(o))) ? [home] : [home, ...(await each(temps.flatMap(t => [...names].map(n => join(t, `claude-${userInfo().uid}`, n))), async p => { /* A link in its place leads anywhere. */ return (await real(p))[0] === p ? [p] : []; }))];
 }
 /** The bytes of a picture that is really there, or null. `first`: only enough to see what it is. */
 async function read(said: string, place: Place, first = false): Promise<Buffer | null> {
@@ -101,7 +103,7 @@ export class Pictures {
     for (;;) {
       const left = until - performance.now(); if (left <= 0) return undefined;
       if (this.reading < MAX_OPEN) break;
-      await this.within(new Promise<void>(r => { this.free.add(r); }), left);
+      let wake = (): void => undefined; await this.within(new Promise<void>(r => { this.free.add(wake = r); }), left); this.free.delete(wake);
     }
     this.reading++;
     const done = (this.o.read ?? read)(path, place, first).catch(() => null).finally(() => { this.reading--; for (const r of this.free) r(); this.free.clear(); });
