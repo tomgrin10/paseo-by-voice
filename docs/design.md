@@ -3,7 +3,7 @@
     You -> ChatGPT or Claude -> relay (your Cloudflare account) -> plugin -> one chat
         <-                   <-                                 <-        <-
 
-Decisions are made only in the plugin, on the person's computer. The app gets two tools (and two more that only read, see "All my agents"), and none has a field for a chat, a computer or a command:
+Decisions are made only in the plugin, on the person's computer. The app gets two tools, one that shows pictures (see "Pictures"), and two more that only read (see "All my agents"), and none has a field for a chat, a computer or a command:
 
 - `tell_paseo { words }` passes on what the person said.
 - `hear_from_paseo {}` waits for an answer. It only reads.
@@ -91,6 +91,26 @@ Off, until a person switches it on in Settings, where it says first what goes ou
 - **What was changed is said.** The chosen chat names in its short answer what it changed because of spoken words, so an order that the person never gave is heard.
 - ChatGPT may know only the first two tools until its owner or admin presses Refresh. They go on working, so their names and fields don't change.
 - **Known limit:** the app may read a hidden order in an agent's text and pass it on as if the person had said it. It arrives at the chosen chat only, with our words around it: that the app also reads what agents wrote, and which orders are to be asked about first ("What is said counts like what is typed"). Whether that is seen is up to the agent. With the switch off no spoken word is a permission.
+
+## Pictures
+An answer can name pictures, like screenshots an agent made. The words come first and say how many there are. The pictures leave this computer only when the app calls `show_pictures { from? }`, which it is told to do only when the person asks to see them.
+
+- **Only what the last answer names:** the last one with pictures that this connection was told, by the chosen chat or by `how_is`, for an hour. They are written as a picture, a link, `a path in code marks`, or a path on a line of its own. The app can't name a file. `from` is only a number.
+- **Only from the folder where that agent works,** after every link in the path was followed. A web address is never fetched. Nothing of a left-out project goes out, nor from a folder where an agent of such a project works, also when the chosen chat works above it. That is looked at again right before they go.
+- **Real pictures only.** The first bytes say what it is: PNG, JPEG or WebP. What isn't the picture is taken out: the place a photo was taken, comments, anything after its end.
+- **Small enough.** One reply has 900,000 letters of pictures at most, because the relay takes a megabyte in one go. A large PNG becomes a JPEG of 1,600 dots on its long side or less. There is no way here to make a large JPEG or WebP smaller, so those are named as not handed over. What didn't fit comes with `from`.
+- **How it gets there:** ChatGPT mostly shows no plain picture of a tool, so the tool has a page of its own (`server/picture-page.ts`, "MCP Apps"). The page gets the pictures in `_meta`, loads nothing from anywhere and calls nothing but its own size and full screen. Beside the words they stand as plain pictures too, as far as there is room for both, so that a model that can see them can talk about them. Claude gets them only there, and the page reads them from there.
+- **Nobody can know whether the person sees them.** So the reply never says that they were sent or shown. It says where they are in Paseo.
+- At most six such calls a minute. Names and paths are only in memory.
+- `times.json` keeps with a call what the app said it is, its name and version, and when it fetched the page.
+
+**Known limits.**
+- A picture outside the agent's folder, like one in a temporary folder, can't go out. The answer says that it is only in Paseo.
+- A hidden order in a text could make the app ask for the pictures without the person. They go only to the person's own conversation, where the text that names them went already.
+- What is in a picture isn't looked at. A screenshot can show a key or a name.
+- A left-out project without any agent in Paseo has no folder known here. Its files are kept back only if they aren't in the asked agent's folder.
+- An agent can have a link with two names to one file (a hard link) in its folder. That counts as in the folder.
+- One connection can have several conversations, and the last answer of any of them counts.
 
 ## Who may change what
 Settings is meant for a person. `index.server.ts` refuses calls that Paseo marks as coming from an agent, a schedule, another plugin or a service account, and calls from anybody who may not manage this Paseo: a guest who may only read it can't connect an app of their own. It doesn't stop an agent that runs a script in a shell on the same computer: Paseo 0.23 can't tell that from the page. There is no agent tool in this version, so none can return a code, a link or the address.

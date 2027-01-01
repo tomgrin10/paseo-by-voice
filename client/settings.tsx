@@ -50,6 +50,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
       <Text style={kit.t.meta}>When Paseo itself asks whether an agent may do something, you answer that in Paseo.</Text>
       <Text style={kit.t.meta}>If you say that an agent should stop, the Assistant stops it. Some work then has to start over from the beginning.</Text>
       <Text style={kit.t.meta}>What this chat answers goes to OpenAI or Anthropic, and passes through Cloudflare. The chat can look up everything it can reach on this computer.</Text>
+      <Text testID="voice-pictures-note" style={kit.t.meta}>When you ask to see the pictures that an answer names, they go the same way. Only pictures from the folder where that agent works can go out.{v.connections.some(c => c.app === "ChatGPT") ? <> ChatGPT learns this only after you press Refresh for Paseo there once. <Link kit={kit} title="How that works" url={REFRESH} /></> : null}</Text>
       <Text style={kit.t.meta}>This is new: it is used with the real ChatGPT and Cloudflare, and was never tried with the real Claude app. How agents take what you say was tried only with Claude Opus 5.6.</Text>
     </Card></Group>
     <Group kit={kit} title="What ChatGPT and Claude can read"><Reads kit={kit} v={v} doing={p.doing} act={p.act} /></Group>

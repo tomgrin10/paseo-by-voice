@@ -18,6 +18,7 @@ Paseo 0.23.0 or newer. ChatGPT or Claude passes on what a person says to one cha
 - **No answer in the place of another.** `tell_paseo` never brings an older answer, and every answer begins with the words it is about.
 - **The truth.** "Delivered" only once Paseo took it, "NOT delivered" only when it surely didn't, and else that nobody knows.
 - **No words on disk or in a log**, and no key in an answer, error or log. A kept file's error never quotes it.
+- **A picture leaves only on request**, only if the last answer named it, and only from that agent's own folder (`tests/pictures.test.ts`). No tool takes a path. Never say that the person saw it.
 - Settings' calls are a person's: refused from an agent, a schedule, a plugin, a service account and a guest (`tests/holds.test.ts`).
 - What agents wrote goes to the app only while the person lets it, never from a project they left out, and never as an instruction.
 - An account's workers.dev name is one for everything there: it is set only after the person agreed to that very name.

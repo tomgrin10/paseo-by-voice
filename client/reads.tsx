@@ -21,12 +21,12 @@ export function Reads({ kit, v, doing, act }: Props) {
   return <Card kit={kit} testID="voice-reads">
     {all ? <>
       {line("All your agents", `It can read what they are doing and what they said last, but not write to them. What you say goes to ${chat}, also when it is meant for another agent.`, btn("reads-off", "Turn off", () => { setAsked(false); act({ do: "reads", all: false }, "reads-off"); }))}
-      <Text style={t.meta}>This text goes to OpenAI or Anthropic, and passes through Cloudflare.</Text>
+      <Text style={t.meta}>This text goes to OpenAI or Anthropic, and passes through Cloudflare. So do the pictures it names, when you ask to see them.</Text>
       {fold}
       <Text style={t.meta}>Does ChatGPT say that it can't look this up? Then its owner or admin has to press Refresh for Paseo there once. <Link kit={kit} title="How that works" url={REFRESH} /></Text>
     </> : !asked ? line(`Only what ${chat} answers`, "It can also look up what all your agents are doing. Then it can answer that itself, without waiting for a chat.", btn("reads-ask", "All my agents", () => setAsked(true)))
       : <>
-        <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about." />
+        <Warning kit={kit} testID="voice-reads-warning" words="What all your agents are doing, their names and what they said last then goes to OpenAI, or to Anthropic with Claude, and passes through Cloudflare. That can be code, customer names or anything else they write about. Pictures they name go there too, when you ask to see them." />
         <Text style={t.body}>{`It can only read. What you say goes to ${chat}, also when it is meant for another agent. It can also hear the answer to something you typed there at the same time.`}</Text>
         {fold}
         <View style={row}>{btn("reads-on", "Turn it on", () => { act({ do: "reads", all: true }, "reads-on"); setOpen(false); }, "primary")}{btn("reads-no", "Cancel", () => setAsked(false), "ghost")}</View>

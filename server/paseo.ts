@@ -6,8 +6,8 @@ import { stillHas, wholeTurnRows, type TimelineAsk, type TimelinePage } from "./
 import { turnsOf, type Row } from "./turns.ts";
 
 type PaseoApi = NonNullable<PluginServerContext["paseo"]>;
-type Snapshot = { id: string; title?: string | null; status?: string; archivedAt?: string | null; nextTurnPending?: boolean; pendingPermissions?: unknown[]; labels?: Record<string, string> };
-const infoOf = (a: Snapshot): ChatInfo => ({ id: a.id, title: a.title?.trim() || "A chat without a name", archived: !!a.archivedAt, idle: a.status !== "running" && a.status !== "initializing" && !a.nextTurnPending });
+type Snapshot = { id: string; cwd?: string; title?: string | null; status?: string; archivedAt?: string | null; nextTurnPending?: boolean; pendingPermissions?: unknown[]; labels?: Record<string, string> };
+const infoOf = (a: Snapshot): ChatInfo => ({ id: a.id, title: a.title?.trim() || "A chat without a name", archived: !!a.archivedAt, idle: a.status !== "running" && a.status !== "initializing" && !a.nextTurnPending, folder: a.cwd ?? null });
 const reader = (paseo: PaseoApi, id: string) => { const { timeline } = paseo.agents.ref(id); return async (ask: TimelineAsk) => await timeline.refetch(ask as Parameters<typeof timeline.refetch>[0]) as unknown as TimelinePage; };
 const rowsOf = (paseo: PaseoApi, id: string): Promise<Row[]> => wholeTurnRows(reader(paseo, id));
 /** Paseo as a plugin has it: no connection of our own, and no password. */
@@ -32,7 +32,7 @@ export function agentsOf(paseo: PaseoApi): Paseo {
         const r = await paseo.agents.list({ sort: [{ key: "updated_at", direction: "desc" }], filter: { excludeSubagents: true }, page: { limit: 200, ...(cursor ? { cursor } : {}) } } as Parameters<PaseoApi["agents"]["list"]>[0]);
         for (const e of r.entries) {
           const a = e.agent as Snapshot, p = e.project as { projectKey?: string; projectName?: string; workspaceName?: string | null } | null;
-          if (!a.archivedAt && !a.labels?.["paseo.parent-agent-id"]) all.push({ id: a.id, title: a.title?.trim() || "An agent without a name", workspace: p?.workspaceName ?? null, status: a.status ?? "closed", asks: !!a.pendingPermissions?.length, project: p?.projectKey ? { id: p.projectKey, name: p.projectName || p.projectKey } : null });
+          if (!a.archivedAt && !a.labels?.["paseo.parent-agent-id"]) all.push({ id: a.id, title: a.title?.trim() || "An agent without a name", workspace: p?.workspaceName ?? null, status: a.status ?? "closed", asks: !!a.pendingPermissions?.length, project: p?.projectKey ? { id: p.projectKey, name: p.projectName || p.projectKey } : null, folder: a.cwd ?? null });
         }
         cursor = (r as { pageInfo?: { nextCursor?: string | null } }).pageInfo?.nextCursor ?? null;
       }

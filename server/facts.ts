@@ -9,7 +9,7 @@ import { ends, heard, sameWords } from "./words.ts";
  * - **Follow-up says what matters**, if it answers within two seconds. Else Paseo's own facts, and the reply says so.
  * - **Names and lines are somebody else's words**: cleaned, short, in quotes, and never an instruction.
  */
-export type Agent = { id: string; title: string; workspace: string | null; status: string; /** It waits for an OK in Paseo. */ asks: boolean; project: { id: string; name: string } | null };
+export type Agent = { id: string; title: string; workspace: string | null; status: string; /** It waits for an OK in Paseo. */ asks: boolean; project: { id: string; name: string } | null; /** Where it works. */ folder?: string | null };
 export type Paseo = { agents(): Promise<Agent[]>; /** Also of a sleeping one: Paseo reads what it keeps, and nothing is started for this. */ last(id: string): Promise<string | null> };
 type Row = { workspaceId?: unknown; title?: unknown; project?: unknown; group?: unknown; agentId?: unknown; ask?: unknown; activity?: unknown; /** Only on what another computer told. */ asOf?: unknown };
 type Known = { /** Null: nobody works on it any more, and it still waits for the person. */ id: string | null; title: string; workspace: string | null; project: Agent["project"]; status: string; asks: boolean; group: string | null; line: string | null };
@@ -105,7 +105,8 @@ export class Facts {
     return { text: [FACTS.tell, FACTS.marked, ...(all.from === "paseo" ? [FACTS.paseo] : []), "", ...(itself ? [FACTS.itself] : []), ...list("Waits for the person", waits, NEEDS, itself ? "nobody else" : "nobody"), ...list("Running", on, RUNS), ...(rest ? [`Not running: ${rest}.`] : []), ...(day ? [day] : [])].join("\n") };
   }
 
-  async howIs(who: string): Promise<{ text: string; error?: true }> {
+  /** `told`: the whole message whose end was given, to find the pictures it names. */
+  async howIs(who: string): Promise<{ text: string; error?: true; told?: { agent: string; about: string; answer: string } }> {
     let all: All;
     try { all = await this.all(); } catch (e) { this.o.log?.(`Paseo couldn't be read: ${(e as Error).name}`); return { text: FACTS.broken, error: true }; }
     const asked = words(who); if (!asked.length) return { text: FACTS.nobody };
@@ -125,7 +126,9 @@ export class Facts {
     const digest = text(steps?.findLast(s => s.kind === "agent")?.text), /** An agent at work may have done only other things lately. Follow-up keeps only how a long one begins, and Paseo has the same one whole. */ last = !digest ? await own : !/(?:…|\.\.\.)$/.test(digest) ? digest : whole(digest, await own);
     // While that was read, the person may have left its project out.
     if (!this.may(a)) return { text: FACTS.nobody };
-    return { text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${ends(last, LAST).replace(QUOTES, "'")}”` : FACTS.asleep].join("\n") };
+    // Follow-up keeps words, maybe without the files. Paseo's own text is taken if it is there by now.
+    const full = last && own ? await Promise.race([own, new Promise<null>(r => setTimeout(() => r(null), 50))]) : null;
+    return { ...(last && a.id ? { told: { agent: a.id, about: `what ${name(a.title)} said last`, answer: full ?? last } } : {}), text: [`${called(a)} ${state(a)}. ${FACTS.marked}`, ...(asks.length ? asks.slice(0, 3).map(x => `It waits for the person${line(x)}`) : a.asks ? ["It waits for an OK, which can only be given in Paseo."] : a.line ? [`Now${line(a.line)}`] : []), last ? `It said last: “${ends(last, LAST).replace(QUOTES, "'")}”` : FACTS.asleep].join("\n") };
   }
 }
 const SMALL = new Set(["the", "a", "an", "my", "agent", "agents", "in", "on", "of", "for", "project", "workspace", "one", "and", "called"]);

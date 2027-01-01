@@ -1,5 +1,5 @@
 // Every state of the Settings page and the chat, in a real Paseo of its own, with stand-ins for Cloudflare and ChatGPT (tests/support).
-//   node --experimental-strip-types scripts/shots.mjs --out <dir>
+//   node --experimental-strip-types scripts/shots.mjs --out <dir> [--only <pattern>]   (goes through every state, takes only the matching pictures)
 // Needs PLAYWRIGHT_CORE (a playwright-core folder), CHROMIUM (a browser binary) and the Paseo CLI (0.23 or newer) on PATH.
 // This Paseo has a temporary home, a port of its own and one agent that only says what a script gives it. The relay is the real
 // one, in Cloudflare's own engine on this computer. All names, addresses and keys are invented; no page outside is opened.
@@ -12,10 +12,12 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { assistant, browser as cookies, pageOf } from "../tests/support/app.ts";
+import { png } from "../tests/support/png.ts";
 import { ACCOUNT, fakeCloudflare, OTHER, TOKEN } from "../tests/support/fake-cloudflare.ts";
 
 const exec = promisify(execFile), sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = name => { const i = process.argv.indexOf(name); return i < 0 ? null : process.argv[i + 1]; };
+const only = arg("--only") ? new RegExp(arg("--only")) : null;
 const out = resolve(arg("--out") ?? "shots"), repo = resolve(import.meta.dirname, "..");
 await fs.mkdir(out, { recursive: true });
 const root = await fs.mkdtemp(join(tmpdir(), "paseo-voice-shots-")), home = join(root, "paseo"), user = join(root, "user"), script = join(root, "script.json"), go2 = join(root, "go");
@@ -25,7 +27,7 @@ const paseo = realpathSync(process.env.PATH.split(delimiter).map(d => join(d, "p
 const cf = await fakeCloudflare();
 const LONG = "Compare the three offers for the new shop sign and tell me the best one";
 await fs.writeFile(script, JSON.stringify({
-  "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
+  "Show me the shop": ["The shop is ready.\n\n![The shop](shots/shop.png)\n![The cart](shots/cart.png)\n![Outside](../outside.png)"], "What needs me today?": ["Two things. The price page waits for your look, and Noa asked about the tax column."],
   [LONG]: [{ wait: go2 }, "Take the second one. It costs forty more than the cheapest, but they put it up themselves, and it has the longest warranty."],
   "Good, and merge the price page": ["I'll keep the price page ready, and it waits for your press in Paseo."],
   "Touch the site": [{ ask: true }, "Done."],
@@ -77,6 +79,8 @@ try {
   const settings = `http://127.0.0.1:${port}/settings/hosts/srv_voiceshots/plugins/voice/settings`, secrets = [TOKEN, "claimToken"];
   /** One state in all sizes at once. `marks`: what to look at. `before`: what a person does on the page first. */
   const shot = async (name, marks, before, url = settings, wait = "voice-settings") => {
+    // Left out: the first page still goes there, for what is pressed on it afterwards.
+    if (only && !only.test(name)) { if (url === settings) { await pages[0].page.goto(settings); await pages[0].page.getByTestId(wait).filter({ visible: true }).first().waitFor({ timeout: 40_000 }); } return; }
     await Promise.all(pages.map(async ({ name: size, page, scale }) => {
       const id = i => page.getByTestId(i).filter({ visible: true }).first();
       try {
@@ -156,7 +160,7 @@ try {
   // They all see the button before the first one presses it: they share one Paseo.
   let ready = 0, all; const everybody = new Promise(r => { all = r; });
   await shot("12-add-in-chatgpt", ["voice-in-chatgpt"], async (_p, id) => { await id("voice-ChatGPT").waitFor(); if (++ready === pages.length) all(); await everybody; await id("voice-ChatGPT").click(); await id("voice-in-chatgpt").waitFor(); });
-  check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));
+  if (!only) check("Connect ChatGPT copies the address", await pasted() === (await view()).mcp && await pages[0].page.getByText("it is copied already, just paste it").count() === 1, await pages[0].page.getByTestId("voice-in-chatgpt").innerText().catch(String));
   await act({ do: "cancel" });
   const from = () => { const ip = `192.0.2.${place++}`; return (path, o = {}) => fetch(`${cf.here(`${origin}/`).replace(/\/$/, "")}${path}`, { redirect: "manual", ...o, headers: { ...o.headers, "cf-connecting-ip": ip } }); };
   const web = [];
@@ -179,6 +183,10 @@ try {
   for (const [n, html] of web.entries()) if (n !== 1 || web.length === 2) for (const { name, page, scale } of pages) { await page.setContent(html, { waitUntil: "load" }).catch(() => undefined); await page.screenshot({ path: join(out, `16-page-${n ? "number" : "allow"}-${name}.png`) }); results.push({ shot: `16-page-${n ? "number" : "allow"}-${name}`, ok: true, boxes: [], scale }); }
   // Talking.
   const short = await gpt.tell("What needs me today?"); check("a short question comes back with the chat's own answer", /Two things\. The price page waits/.test(short), short);
+  // Pictures: how many there are comes with the words, and they come only when they are asked for.
+  await fs.mkdir(join(dir, "shots")); await fs.writeFile(join(dir, "shots", "shop.png"), png(1800, 1100)); await fs.writeFile(join(dir, "shots", "cart.png"), png(390, 300)); await fs.writeFile(join(root, "outside.png"), png(30, 20));
+  const named = await gpt.tell("Show me the shop"); check("an answer says how many pictures belong to it", /The shop is ready.*2 pictures belong to it, and none was sent/.test(named), named);
+  const t3 = Date.now(), got = (await gpt.rpc("tools/call", { name: "show_pictures", arguments: {} })).body.result, mine = got._meta?.["paseo-by-voice/pictures"] ?? []; check(`both pictures come when they are asked for, after ${Date.now() - t3} ms, and nothing from outside the folder`, mine.map(p => `${p.name} ${p.mime}`).join() === "The shop image/jpeg,The cart image/png" && got.content.length === 3 && /NOT handed over, because .*“Outside”/.test(got.content[0].text), got.content[0].text);
   const t0 = Date.now(), working = await gpt.tell(LONG); check(`long work: told that it runs, after ${Math.round((Date.now() - t0) / 1000)} s`, /^Delivered\. Paseo is working/.test(working) && Date.now() - t0 < 45_000, working);
   const hearing = gpt.hear(); await sleep(500); await fs.writeFile(go2, ""); const later = await hearing; check("and the answer comes as soon as it is there", /Take the second one/.test(later), later);
   const merge = await gpt.tell("Good, and merge the price page"); check("an order to merge arrives with our words around it", /waits for your press/.test(merge) && /never a permission/.test((await fs.readFile(join(root, "echo.log"), "utf8"))), merge);
@@ -202,7 +210,7 @@ try {
   check("before it is switched on the app can't ask", /not switched on/.test(await gpt.tool("whats_going_on")));
   await act({ do: "reads", all: true }); const t1 = Date.now(), facts = await gpt.tool("whats_going_on"); check(`what is going on, after ${Date.now() - t1} ms`, /The Assistant itself waits for an OK/.test(facts) && /Not running: 12\./.test(facts) && /only what Paseo itself knows/.test(facts), facts);
   const one = await gpt.tool("how_is", { name: "Price page" }); check("how one is", /^“Price page” .*\n.*“Hello\.”/s.test(one), one);
-  const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /passed to the person's Assistant/.test(passed), passed);
+  const t2 = Date.now(), passed = await gpt.tell("For Price page: what needs me today?"); check(`passed on without waiting, after ${Date.now() - t2} ms`, /^Heard\. The person's Assistant has it, and nothing is done yet/.test(passed), passed);
   await shot("26-reads-on", ["voice-reads"]); await act({ do: "reads", all: false });
   // Claude too, wrong digits, a stolen key.
   const claude = await signIn("Claude"); await claude.tell(await digits()); await shot("19-both", ["voice-connected"]);

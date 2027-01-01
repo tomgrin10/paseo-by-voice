@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { settled } from "./backoff.ts";
 import { readJson, writeFileAtomic } from "./files-atomic.ts";
+import type { Shot } from "./pictures.ts";
 import type { Turn } from "./turns.ts";
 import { heard, MAX_WORDS, plain, prompt, sameWords, type Way } from "./words.ts";
 import type { Heard } from "../shared/contract.ts";
@@ -16,7 +17,7 @@ import type { App } from "../shared/wire.ts";
  * - **The truth.** "Delivered" only once Paseo took it, "NOT delivered" only when it surely didn't, and else that nobody knows.
  * - **Nothing said is on disk:** only ids, times and how a turn ended.
  */
-export type ChatInfo = { id: string; title: string; archived: boolean; /** Nothing runs and nothing is about to. */ idle: boolean };
+export type ChatInfo = { id: string; title: string; archived: boolean; /** Nothing runs and nothing is about to. */ idle: boolean; /** Where it works. */ folder?: string | null };
 export type Chats = {
   get(id: string): Promise<ChatInfo | null>;
   list(): Promise<(ChatInfo & { project: string | null })[]>;
@@ -35,10 +36,10 @@ type Given = { agent: string | null } & Omit<Heard, "at">;
  * One call in numbers, to see where time goes. `at`: when it came. The others are milliseconds after that: Paseo had taken the
  * words, Paseo said that the turn is over, the reply was ready, the relay confirmed it (`ok`) or didn't. `answers`: how many it brought.
  */
-export type Times = { at: number; tool: "tell" | "hear" | "all" | "one"; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
+export type Times = { at: number; tool: "tell" | "hear" | "all" | "one" | "pictures" | /** It fetched the page that shows them. */ "page"; /** What the app said it is, when it came last on this connection: its name and version. */ by?: string; taken?: number; ended?: number; ready?: number; sent?: number; ok?: boolean; answers?: number };
 const TIMES = 100;
-export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** The person's spoken words count like typed ones. */ counts?: () => boolean; /** Called before one that counts is sent. */ onCounts?: (m: { id: string; agent: string; connection: string; text: string; heard: Heard | null }) => Promise<void>; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
-export type Reply = { text: string; error?: true };
+export type TalkOptions = { file: string; /** Where the times of the last calls are kept. */ times?: string; chats: Chats; chosen: () => string | null; now?: () => number; /** How long a call is held. */ holdMs?: number; /** The app reads the facts itself: what is said isn't waited for, and it is asked for only when the person wants to know. */ quick?: () => boolean; /** The person's spoken words count like typed ones. */ counts?: () => boolean; /** Called before one that counts is sent. */ onCounts?: (m: { id: string; agent: string; connection: string; text: string; heard: Heard | null }) => Promise<void>; /** What is said beside an answer that names pictures. */ pictures?: (connection: string, agent: string, about: string, answer: string) => Promise<string>; /** Answers that went out to the app. */ onPassed?: (agent: string, app: App, ids: string[]) => void; log?: (line: string) => void };
+export type Reply = { text: string; error?: true; /** Pictures that go along (server/pictures.ts). */ shots?: Shot[] };
 
 export const HOLD_MS = 40_000, A_MINUTE = 10, WAITING = 3, WAITING_QUICK = 10, QUICK_MS = 8_000, /** An answer that waited longer comes after the newer ones. */ OLD_MS = 60 * 60_000, /** So long the whole text about spoken words is taken as known. */ WHOLE_MS = 30 * 60_000, /** Longer it isn't looked for. */ LOOK_MS = 500, KEEP_MS = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, REPEAT_MS = 3 * 60_000, /** So long the app may still be saying a reply. */ PAUSE_MS = 60_000, /** The relay answers by itself after 50 seconds. */ RELAY_WAITS_MS = 45_000;
 const MAX_ANSWERS = 8, NAMED = 60;
@@ -108,11 +109,17 @@ export class Talk {
   private doubtful(s: Said): boolean { return !s.sure && !(s.told && this.now() - s.told > REPEAT_MS); }
   private of(connection: string): Said[] { return this.said.filter(s => s.connection === connection); }
 
+  /** What the app says it is. Of several conversations on one connection it is the one that began last. */
+  private readonly by = new Map<string, string>();
+  cameBy(connection: string, name: unknown, version: unknown): void { const t = [name, version].filter(x => typeof x === "string").join(" ").replace(/[^\w .()/-]/g, "").slice(0, 80).trim(); if (t) this.by.set(connection, t); }
+  /** The app fetched the page for pictures. */
+  fetched(connection: string, call: number): void { this.clock.set(call, { t: this.stamp("page", connection), connection }); }
+  private stamp(tool: Times["tool"], connection: string): Times { const by = this.by.get(connection); return { at: this.now(), tool, ...(by ? { by } : {}) }; }
   /** Nobody's words or ids: only when. */
   private async timed(tool: Times["tool"], connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> {
-    const t: Times = { at: this.now(), tool }; this.clock.set(call, { t, connection });
+    const t = this.stamp(tool, connection); this.clock.set(call, { t, connection });
     let r: Reply | null = null;
-    try { return r = await run(); } finally { if (!r || r.error || tool === "all" || tool === "one") this.gives(call, { agent: null, answers: [], other: true }); t.ready = this.now() - t.at; }
+    try { return r = await run(); } finally { if (!r || r.error || tool !== "tell" && tool !== "hear") this.gives(call, { agent: null, answers: [], other: true }); t.ready = this.now() - t.at; }
   }
   private gives(call: number, g: Given): void { const c = this.clock.get(call); if (c) c.gives = g; }
   /** Null: nothing was given lately, or it isn't sure what was last. */
@@ -150,7 +157,7 @@ export class Talk {
   }
 
   /** A call that only looks something up. The app goes on, so it heard what it was told before. */
-  read(tool: "all" | "one", connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> { return this.timed(tool, connection, call, async () => { await this.load(); this.tidy(); this.goesOn(connection); return run(); }); }
+  read(tool: "all" | "one" | "pictures", connection: string, call: number, run: () => Promise<Reply>): Promise<Reply> { return this.timed(tool, connection, call, async () => { await this.load(); this.tidy(); this.goesOn(connection); return run(); }); }
   /** An answer is there that this connection hasn't heard. */
   waits(connection: string): boolean { return this.of(connection).some(s => s.over); }
   tell(connection: string, app: App, words: string, call: number): Promise<Reply> { return this.timed("tell", connection, call, () => this.say(connection, app, words, call)); }
@@ -303,7 +310,7 @@ export class Talk {
     let turns: Turn[];
     try { turns = await this.o.chats.turns(first.agent); } catch { return { text: "There is an answer, but Paseo can't read it right now. Try hear_from_paseo once more." }; }
     // Several things the person said can be answered in one go.
-    const t = turns.find(t => t.prompts.includes(first.id)), of = done.filter(s => s === first || !!t?.prompts.includes(s.id)), left = this.next(done.filter(s => !of.includes(s))), w = this.words(first, t);
+    const t = turns.find(t => t.prompts.includes(first.id)), of = done.filter(s => s === first || !!t?.prompts.includes(s.id)), left = this.next(done.filter(s => !of.includes(s))), w = this.words(first, t); w.text += await this.pictures(first, t, this.about(of));
     const from = this.from(first, t); c.told.push(...of.map(s => s.id)); c.text = `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`;
     // An offer of the next one, or an old question: a "yes" can be about something else, or was meant for another time of day.
     this.gives(call, { agent: first.agent, answers: t && w.whole !== undefined ? [{ turn: t.id, rows: t.rows, whole: w.whole }] : [], other: !(t && w.whole !== undefined) || left.length > 0 || !!from });
@@ -319,7 +326,7 @@ export class Talk {
       const t = turns.find(t => t.prompts.includes(s.id));
       if (t && seen.has(t.id)) continue;
       if (t) seen.add(t.id);
-      const w = this.words(s, t), of = done.filter(x => x === s || !!t?.prompts.includes(x.id)), from = of.includes(just!) ? "" : this.from(s, t); words.push(of.includes(just!) ? w.text : `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`);
+      const w = this.words(s, t), of = done.filter(x => x === s || !!t?.prompts.includes(x.id)), from = of.includes(just!) ? "" : this.from(s, t); w.text += await this.pictures(s, t, this.about(of)); words.push(of.includes(just!) ? w.text : `${from ? `${from}, about` : "About"} ${this.about(of)}: ${w.text}`);
       if (from) gives.other = true;
       if (t && w.whole !== undefined) gives.answers.push({ turn: t.id, rows: t.rows, whole: w.whole }); else gives.other = true;
     }
@@ -328,6 +335,8 @@ export class Talk {
     return { text: working ? `First, the answer to what was said before. ${text} What was said now is delivered too, and Paseo is working on it. ${this.o.quick?.() ? "Call hear_from_paseo for it when the person asks." : "Call hear_from_paseo for it."}` : text };
   }
   private mixed(s: Said, t: Turn): boolean { return !t.prompts.every(p => p !== null && this.said.some(x => x.id === p && x.connection === s.connection)); }
+  /** Said only of an answer that went out itself. */
+  private async pictures(s: Said, t: Turn | undefined, about: string): Promise<string> { return s.over === "completed" && t?.answer && (this.o.quick?.() || !this.mixed(s, t)) ? await this.o.pictures?.(s.connection, s.agent, about, t.answer) ?? "" : ""; }
   /** `whole` is there only when the answer itself is. */
   private words(s: Said, t: Turn | undefined): { text: string; whole?: boolean } {
     if (s.over !== "completed") return { text: ENDS[s.over ?? "lost"] };
